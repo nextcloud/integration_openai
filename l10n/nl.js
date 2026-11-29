@@ -1,6 +1,7 @@
 OC.L10N.register(
     "integration_openai",
     {
+    "Image generation" : "Image generation",
     "Unknown" : "Onbekend",
     "seconds" : "seconden",
     "Bad HTTP method" : "Foute HTTP methode",
