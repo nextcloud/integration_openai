@@ -140,6 +140,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->createMock(\OCP\Notification\IManager::class),
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
+			\OCP\Server::get(\OCA\OpenAi\Service\AudioTranscodingService::class),
 			$clientService,
 			true,
 		);
@@ -1031,6 +1032,9 @@ class OpenAiProviderTest extends TestCase {
 
 		$file = $this->createMock(\OCP\Files\File::class);
 		$file->method('isReadable')->willReturn(true);
+		$file->method('getMimeType')->willReturn('audio/mpeg');
+		$file->method('getSize')->willReturn(strlen($inputSpeech));
+		$file->method('getName')->willReturn('speech.mp3');
 		$file->method('getContent')->willReturn($inputSpeech);
 
 		$transcribedText = 'Hello world';

@@ -114,44 +114,6 @@ class AudioToTextSubtitlesProvider implements ISynchronousProvider {
 			throw new ProcessingException('Invalid input file');
 		}
 
-		$fileSize = intval($input['input']->getSize());
-		// Maximum file size for OpenAI is 25MB. (https://developers.openai.com/api/docs/guides/speech-to-text)
-		if ($fileSize > 25 * 1000 * 1000) {
-			throw new UserFacingProcessingException(
-				'Filesize of input is too large. Max is 25MB',
-				0,
-				null,
-				$this->l->t('The input file size is too large. A maximum of 25MB is allowed.'),
-			);
-		}
-
-		$fileType = $input['input']->getMimeType();
-		if (!str_starts_with($fileType, 'audio/') && !str_starts_with($fileType, 'video/')) {
-			throw new UserFacingProcessingException(
-				'Invalid input file type ' . $fileType,
-				0,
-				null,
-				$this->l->t('The input file type is invalid. Only audio or video files are allowed.'),
-			);
-		}
-		if ($this->service->isUsingOpenAi()) {
-			$validFileTypes = [
-				'audio/mp3',
-				'audio/mp4',
-				'audio/mpeg',
-				'audio/mpga',
-				'audio/m4a',
-				'audio/wav',
-				'audio/webm',
-				'video/mp4',
-				'video/mpeg',
-				'video/webm',
-			];
-			if (!in_array($fileType, $validFileTypes)) {
-				throw new ProcessingException('Invalid input file type for OpenAI ' . $fileType);
-			}
-		}
-
 		$inputFile = $input['input'];
 		$format = $input['format'];
 		$language = $input['language'] ?? 'default';

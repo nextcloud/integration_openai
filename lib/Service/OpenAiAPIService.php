@@ -54,6 +54,7 @@ class OpenAiAPIService {
 		private INotificationManager $notificationManager,
 		private QuotaRuleService $quotaRuleService,
 		private ServicesService $servicesService,
+		private AudioTranscodingService $audioTranscodingService,
 		IClientService $clientService,
 		private bool $isCLI,
 	) {
@@ -823,10 +824,12 @@ class OpenAiAPIService {
 		bool $translate = true,
 		string $model = Application::DEFAULT_MODEL_ID,
 	): string {
+		$this->checkTranscriptionQuota($userId, $service);
 		return $this->transcribe(
 			$userId,
 			$service,
 			base64_decode(str_replace('data:audio/mp3;base64,', '', $audioBase64)),
+			'mp3',
 			$translate,
 			$model
 		);
@@ -840,7 +843,7 @@ class OpenAiAPIService {
 	 * @param string $language
 	 * @param string $responseFormat
 	 * @return string
-	 * @throws Exception
+	 * @throws Exception|UserFacingProcessingException
 	 */
 	public function transcribeFile(
 		?string $userId,
@@ -851,19 +854,30 @@ class OpenAiAPIService {
 		string $language = 'default',
 		string $responseFormat = 'verbose_json',
 	): string {
+		$this->checkTranscriptionQuota($userId, $service);
 		try {
-			$transcriptionResponse = $this->transcribe($userId, $service, $file->getContent(), $translate, $model, $language, $responseFormat);
+			$audio = $this->audioTranscodingService->prepareForTranscription($file);
 		} catch (NotPermittedException|LockedException|GenericFileException $e) {
 			$this->logger->warning('Could not read audio file: ' . $file->getPath() . '. Error: ' . $e->getMessage(), ['app' => Application::APP_ID]);
 			throw new Exception($this->l10n->t('Could not read audio file.'), Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 
-		return $transcriptionResponse;
+		return $this->transcribe($userId, $service, $audio['content'], $audio['extension'], $translate, $model, $language, $responseFormat);
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	private function checkTranscriptionQuota(?string $userId, ServiceConfig $service): void {
+		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_TRANSCRIPTION, $service)) {
+			throw new Exception($this->l10n->t('Audio transcription quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
+		}
 	}
 
 	/**
 	 * @param string|null $userId
 	 * @param string $audioFileContent
+	 * @param string $extension file extension matching the format of the audio content
 	 * @param bool $translate
 	 * @param string $model
 	 * @param string $language
@@ -871,25 +885,26 @@ class OpenAiAPIService {
 	 * @return string
 	 * @throws Exception
 	 */
-	public function transcribe(
+	private function transcribe(
 		?string $userId,
 		ServiceConfig $service,
 		string $audioFileContent,
+		string $extension,
 		bool $translate = true,
 		string $model = Application::DEFAULT_MODEL_ID,
 		string $language = 'default',
 		string $responseFormat = 'verbose_json', // Verbose needed for extraction of audio duration
 	): string {
-		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_TRANSCRIPTION, $service)) {
-			throw new Exception($this->l10n->t('Audio transcription quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
-		}
-
 		$params = [];
 		$modelParam = $this->modelParam($service, $model, Application::DEFAULT_TRANSCRIPTION_MODEL_ID);
 		if ($modelParam !== null) {
 			$params['model'] = $modelParam;
 		}
-		$params['file'] = $audioFileContent;
+		$params['file'] = [
+			'name' => 'file',
+			'contents' => $audioFileContent,
+			'filename' => 'file.' . $extension,
+		];
 		$params['response_format'] = $responseFormat;
 		// Gets the user's preferred language if it's not the default one
 		if ($language === 'default') {
@@ -1465,9 +1480,6 @@ class OpenAiAPIService {
 									'name' => $key,
 									'contents' => $value,
 								];
-								if ($key === 'file') {
-									$part['filename'] = 'file.mp3';
-								}
 							}
 							$multipart[] = $part;
 						}
@@ -1699,7 +1711,7 @@ class OpenAiAPIService {
 		try {
 			$params = [
 				'model' => 'invalid-model',
-				'file' => 'a',
+				'file' => ['name' => 'file', 'contents' => 'a', 'filename' => 'file.mp3'],
 			];
 			$this->request(null, $service, 'audio/translations', $params, 'POST', 'multipart/form-data', logErrors: false);
 		} catch (Exception $e) {

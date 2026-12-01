@@ -112,6 +112,7 @@ class MultiServiceTest extends TestCase {
 			$this->createMock(\OCP\Notification\IManager::class),
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
+			\OCP\Server::get(\OCA\OpenAi\Service\AudioTranscodingService::class),
 			$clientService,
 			true
 		);
@@ -411,7 +412,22 @@ class MultiServiceTest extends TestCase {
 		);
 	}
 
-	public function testAudioToTextProvider(): void {
+	public static function audioToTextProvider(): array {
+		$speech = file_get_contents(__DIR__ . '/../../res/speech.mp3');
+		if (!$speech) {
+			throw new \RuntimeException('Could not read test resource `speech.mp3`');
+		}
+		return [
+			'mp3 detected from content' => [$speech, 'speech.mp3', 'file.mp3'],
+			'wav detected from content' => ["RIFF\0\0\0\0WAVEfmt ", 'recording.mp3', 'file.wav'],
+			'unknown content uses the file name' => ['unrecognised audio', 'recording.webm', 'file.webm'],
+		];
+	}
+
+	/**
+	 * @dataProvider audioToTextProvider
+	 */
+	public function testAudioToTextProvider(string $inputSpeech, string $fileName, string $expectedUploadName): void {
 		$service = $this->addService([
 			'url' => self::TRANSCRIPTION_BASE,
 			'api_key' => self::APIKEY_TRANSCRIPTION,
@@ -428,13 +444,10 @@ class MultiServiceTest extends TestCase {
 		);
 
 		$file = $this->createMock(\OCP\Files\File::class);
-
-		$inputSpeech = file_get_contents(__DIR__ . '/../../res/speech.mp3');
-
-		if (!$inputSpeech) {
-			throw new \RuntimeException('Could not read test resource `speech.mp3`');
-		}
 		$file->method('isReadable')->willReturn(true);
+		$file->method('getMimeType')->willReturn('audio/mpeg');
+		$file->method('getSize')->willReturn(strlen($inputSpeech));
+		$file->method('getName')->willReturn($fileName);
 		$file->method('getContent')->willReturn($inputSpeech);
 
 		$response = json_encode([
@@ -446,7 +459,7 @@ class MultiServiceTest extends TestCase {
 		$options = ['timeout' => self::REQUEST_TIMEOUT_TRANSCRIPTION, 'headers' => ['User-Agent' => Application::USER_AGENT, 'Authorization' => 'Bearer ' . self::APIKEY_TRANSCRIPTION], 'nextcloud' => ['allow_local_address' => true]];
 		$options['multipart'] = [
 			['name' => 'model', 'contents' => self::TRANSCRIPTION_MODEL],
-			['name' => 'file', 'contents' => $inputSpeech, 'filename' => 'file.mp3'],
+			['name' => 'file', 'contents' => $inputSpeech, 'filename' => $expectedUploadName],
 			['name' => 'response_format', 'contents' => 'verbose_json'],
 		];
 		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);

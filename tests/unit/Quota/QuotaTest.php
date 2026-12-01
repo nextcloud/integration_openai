@@ -15,6 +15,7 @@ use Exception;
 use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Db\EntityType;
 use OCA\OpenAi\Db\QuotaUsageMapper;
+use OCA\OpenAi\Service\AudioTranscodingService;
 use OCA\OpenAi\Service\ContentChunkParserService;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\OpenAiFileService;
@@ -23,6 +24,7 @@ use OCA\OpenAi\Service\QuotaRuleService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
 use OCA\OpenAi\Service\StreamingService;
+use OCP\Files\File;
 use OCP\Http\Client\IClientService;
 use OCP\IAppConfig;
 use OCP\ICache;
@@ -56,6 +58,7 @@ class QuotaTest extends TestCase {
 	 */
 	private $cacheFactory;
 	private QuotaUsageMapper $quotaUsageMapper;
+	private AudioTranscodingService&MockObject $audioTranscodingService;
 	private QuotaRuleService $quotaRuleService;
 	private ServicesService $servicesService;
 	private ServiceConfig $service;
@@ -83,6 +86,8 @@ class QuotaTest extends TestCase {
 
 		$this->quotaRuleService = \OCP\Server::get(QuotaRuleService::class);
 
+		$this->audioTranscodingService = $this->createMock(AudioTranscodingService::class);
+
 		$this->servicesService = \OCP\Server::get(ServicesService::class);
 		$this->service = $this->servicesService->addService(['name' => 'Quota test service']);
 
@@ -107,6 +112,7 @@ class QuotaTest extends TestCase {
 			$this->notificationManager,
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
+			$this->audioTranscodingService,
 			\OCP\Server::get(IClientService::class),
 			true
 		);
@@ -159,6 +165,24 @@ class QuotaTest extends TestCase {
 		$this->assertTrue($this->openAiApiService->isQuotaExceeded(self::TEST_USER1, Application::QUOTA_TYPE_TEXT, $this->service));
 		// Clear quota usage
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTranscriptionQuotaIsCheckedBeforeTranscoding(): void {
+		$this->service = $this->servicesService->updateService($this->service->getId(), ['quotas' => [0, 0, 1, 0]]);
+		$this->quotaRuleService->clearCache();
+		$this->cacheFactory->method('createLocal')->willReturn($this->createMock(ICache::class));
+		$this->quotaUsageMapper->createQuotaUsage(self::TEST_USER1, Application::QUOTA_TYPE_TRANSCRIPTION, 100, -1, $this->service->getId());
+
+		$this->audioTranscodingService->expects($this->never())->method('prepareForTranscription');
+
+		try {
+			$this->openAiApiService->transcribeFile(self::TEST_USER1, $this->service, $this->createMock(File::class));
+			$this->fail('Expected the transcription quota to be exceeded');
+		} catch (Exception $e) {
+			$this->assertSame(\OCP\AppFramework\Http::STATUS_TOO_MANY_REQUESTS, $e->getCode());
+		} finally {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+		}
 	}
 
 	public function testQuotaIsCountedPerService(): void {
