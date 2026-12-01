@@ -10,8 +10,10 @@ declare(strict_types=1);
 namespace OCA\OpenAi\Service;
 
 use Generator;
+use OCA\OpenAi\AppInfo\Application;
 use OCP\Files\File;
 use OCP\IBinaryFinder;
+use OCP\ICacheFactory;
 use OCP\IConfig;
 use OCP\IL10N;
 use OCP\ITempManager;
@@ -34,6 +36,7 @@ class AudioTranscodingService {
 	private const AUDIO_HEADER_BYTES = 16;
 	private const CHUNK_LIST_NAME = 'chunks.csv';
 	private const FFMPEG_TIMEOUT_SECONDS = 15 * 60;
+	private const FFMPEG_MISSING_WARNING_INTERVAL_SECONDS = 24 * 60 * 60;
 	private const MAX_LOGGED_STDERR_BYTES = 4096;
 
 	public function __construct(
@@ -42,6 +45,7 @@ class AudioTranscodingService {
 		private ITempManager $tempManager,
 		private IL10N $l10n,
 		private LoggerInterface $logger,
+		private ICacheFactory $cacheFactory,
 	) {
 	}
 
@@ -68,6 +72,7 @@ class AudioTranscodingService {
 
 		$ffmpeg = $this->findFfmpeg();
 		if ($ffmpeg === null) {
+			$this->warnAboutMissingFfmpeg();
 			yield from $this->unconverted($file);
 			return;
 		}
@@ -227,6 +232,22 @@ class AudioTranscodingService {
 			fclose($handle);
 		}
 		return $chunks;
+	}
+
+	/**
+	 * Logs that ffmpeg is missing at most once a day, as every transcription would repeat it
+	 */
+	private function warnAboutMissingFfmpeg(): void {
+		$cache = $this->cacheFactory->createDistributed(Application::APP_ID);
+		if ($cache->get('ffmpeg_missing_warned') !== null) {
+			return;
+		}
+		$cache->set('ffmpeg_missing_warned', true, self::FFMPEG_MISSING_WARNING_INTERVAL_SECONDS);
+		$this->logger->warning(
+			'ffmpeg was not found on the server, so audio is transcribed unconverted: long recordings are not split'
+			. ' into chunks and video files are only accepted by some services. Install ffmpeg, or set its path'
+			. ' in the preview_ffmpeg_path system setting.'
+		);
 	}
 
 	private function findFfmpeg(): ?string {

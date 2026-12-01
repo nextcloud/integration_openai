@@ -101,6 +101,7 @@ class MultiServiceTest extends TestCase {
 		$this->openAiApiService = $this->createApiService(new AudioTranscodingService(
 			$binaryFinder, $config, \OCP\Server::get(\OCP\ITempManager::class),
 			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
+			$this->createMock(\OCP\ICacheFactory::class),
 		));
 	}
 
