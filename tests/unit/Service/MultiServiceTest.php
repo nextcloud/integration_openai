@@ -93,7 +93,15 @@ class MultiServiceTest extends TestCase {
 		$this->iClient = $this->createMock(IClient::class);
 		$this->clientService->method('newClient')->willReturn($this->iClient);
 
-		$this->openAiApiService = $this->createApiService(\OCP\Server::get(AudioTranscodingService::class));
+		// without ffmpeg, so that the audio is uploaded as it is whatever the test machine has installed
+		$binaryFinder = $this->createMock(\OCP\IBinaryFinder::class);
+		$binaryFinder->method('findBinaryPath')->willReturn(false);
+		$config = $this->createMock(\OCP\IConfig::class);
+		$config->method('getSystemValueString')->willReturn('');
+		$this->openAiApiService = $this->createApiService(new AudioTranscodingService(
+			$binaryFinder, $config, \OCP\Server::get(\OCP\ITempManager::class),
+			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
+		));
 	}
 
 	private function createApiService(AudioTranscodingService $audioTranscodingService): OpenAiAPIService {
@@ -507,10 +515,12 @@ class MultiServiceTest extends TestCase {
 			'stt_models' => [self::TRANSCRIPTION_MODEL],
 		]);
 		$transcoding = $this->createMock(AudioTranscodingService::class);
-		$transcoding->method('prepareForTranscription')->willReturnCallback(static function () {
-			yield ['content' => 'chunk 1', 'extension' => 'mp3', 'offset' => 0.0];
-			yield ['content' => 'chunk 2', 'extension' => 'mp3', 'offset' => 1200.024];
-		});
+		$transcoding->method('prepareForTranscription')
+			->with($this->anything(), $service->getTranscriptionChunkSeconds())
+			->willReturnCallback(static function () {
+				yield ['content' => 'chunk 1', 'extension' => 'mp3', 'offset' => 0.0];
+				yield ['content' => 'chunk 2', 'extension' => 'mp3', 'offset' => 1200.024];
+			});
 		$responses = array_map(function (array $response) {
 			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
 			$iResponse->method('getHeader')->with('Content-Type')->willReturn($response[0]);

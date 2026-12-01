@@ -857,7 +857,7 @@ class OpenAiAPIService {
 		$this->checkTranscriptionQuota($userId, $service);
 		$parts = [];
 		try {
-			foreach ($this->audioTranscodingService->prepareForTranscription($file) as $chunk) {
+			foreach ($this->audioTranscodingService->prepareForTranscription($file, $service->getTranscriptionChunkSeconds()) as $chunk) {
 				if ($parts !== []) {
 					$this->checkTranscriptionQuota($userId, $service);
 				}

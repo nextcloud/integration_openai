@@ -290,6 +290,29 @@ class ServiceConfig implements JsonSerializable {
 	}
 
 	/**
+	 * Longest audio sent in one transcription request, in seconds. Longer audio
+	 * is cut into chunks of this length, which have to stay below the size and
+	 * duration limits of the service.
+	 */
+	public function getTranscriptionChunkSeconds(): int {
+		if ($this->isUsingOpenAi() || $this->isUsingEdenAi()) {
+			// OpenAI documents only a 25 MB upload limit. Eden AI accepts 100 MB,
+			// but some of the providers it forwards to reject more than 25 MB.
+			return AudioTranscodingService::chunkSecondsFittingInto(AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES);
+		}
+		if ($this->isUsingMistral()) {
+			// Mistral rejects audio over 60 minutes
+			return 55 * 60;
+		}
+		if ($this->isUsingIonos()) {
+			// IONOS rejects audio over 10 minutes
+			return 9 * 60;
+		}
+		// also for OpenRouter, whose upstream providers time out after 60 seconds per request
+		return 5 * 60;
+	}
+
+	/**
 	 * Eden AI serves the global endpoint and an EU one that only exposes
 	 * models cleared for European processing. Both behave the same way here.
 	 */

@@ -107,27 +107,8 @@ class AudioTranscodingServiceTest extends TestCase {
 	/**
 	 * @return list<array{content: string, extension: string, offset: float}>
 	 */
-	private function prepare(File $file, ?AudioTranscodingService $service = null): array {
-		return iterator_to_array(($service ?? $this->service)->prepareForTranscription($file), false);
-	}
-
-	public static function smallAudioProvider(): array {
-		return [
-			'detected from content' => ["ID3\x04" . str_repeat("\0", 16), 'recording.bin', 'mp3'],
-			'detected wav' => ["RIFF\0\0\0\0WAVEfmt ", 'recording.mp3', 'wav'],
-			'from file name' => ['unknown bytes', 'recording.WEBM', 'webm'],
-		];
-	}
-
-	/**
-	 * @dataProvider smallAudioProvider
-	 */
-	public function testSmallAudioIsSentAsIs(string $content, string $name, string $expectedExtension): void {
-		$this->binaryFinder->expects($this->never())->method('findBinaryPath');
-
-		$chunks = $this->prepare($this->createFile('audio/mpeg', $content, $name));
-
-		$this->assertSame([['content' => $content, 'extension' => $expectedExtension, 'offset' => 0.0]], $chunks);
+	private function prepare(File $file, ?AudioTranscodingService $service = null, int $chunkSeconds = 300): array {
+		return iterator_to_array(($service ?? $this->service)->prepareForTranscription($file, $chunkSeconds), false);
 	}
 
 	public function testNonMediaFileIsRejected(): void {
@@ -140,6 +121,9 @@ class AudioTranscodingServiceTest extends TestCase {
 
 	public static function unconvertedWithoutFfmpegProvider(): array {
 		return [
+			'mp3 detected from content' => ['audio/mpeg', "ID3\x04" . str_repeat("\0", 16), 'recording.bin', null, 'mp3'],
+			'wav detected from content' => ['audio/wav', "RIFF\0\0\0\0WAVEfmt ", 'recording.mp3', null, 'wav'],
+			'format from file name' => ['audio/webm', 'unknown bytes', 'recording.WEBM', null, 'webm'],
 			'small video' => ['video/webm', 'webm bytes', 'recording.webm', null, 'webm'],
 			'large video' => ['video/mp4', 'mp4 bytes', 'clip.mp4', AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES + 1, 'mp4'],
 			'large audio' => ['audio/wav', 'wav bytes', 'long.wav', AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES + 1, 'wav'],
@@ -185,6 +169,15 @@ class AudioTranscodingServiceTest extends TestCase {
 		$this->prepare($file, $service);
 	}
 
+	public function testChunkSecondsFittingInto(): void {
+		// 25 MB of 48 kbit/s MP3 is 4166 seconds, minus 5%
+		$this->assertSame(3958, AudioTranscodingService::chunkSecondsFittingInto(25 * 1000 * 1000));
+		$this->assertLessThan(
+			AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES,
+			AudioTranscodingService::chunkSecondsFittingInto(AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES) * AudioTranscodingService::MP3_BITRATE / 8,
+		);
+	}
+
 	public function testTranscodeArgs(): void {
 		$this->assertSame(
 			[
@@ -197,16 +190,26 @@ class AudioTranscodingServiceTest extends TestCase {
 				'-segment_list', '/tmp/out/chunks.csv', '-segment_list_type', 'csv',
 				'/tmp/out/chunk%03d.mp3',
 			],
-			AudioTranscodingService::getTranscodeArgs('/tmp/in', '/tmp/out'),
+			AudioTranscodingService::getTranscodeArgs('/tmp/in', '/tmp/out', 540),
 		);
 	}
 
-	public function testUnusualFormatIsConvertedWithFfmpeg(): void {
+	public static function smallAudioProvider(): array {
+		return [
+			'common format' => ['audio/mpeg', "ID3\x04" . str_repeat("\0", 16), 'recording.mp3'],
+			'unusual format' => ['audio/aac', self::ADTS_AAC, 'memo.aac'],
+		];
+	}
+
+	/**
+	 * @dataProvider smallAudioProvider
+	 */
+	public function testSmallAudioIsConvertedWithFfmpeg(string $mimeType, string $content, string $name): void {
 		$service = $this->createServiceWithFakeFfmpeg(
 			'printf "chunk000.mp3,0.000000,1.000000\n" > "$dir/chunks.csv"; printf converted > "$dir/chunk000.mp3"',
 		);
 
-		$chunks = $this->prepare($this->createFile('audio/aac', self::ADTS_AAC, 'memo.aac'), $service);
+		$chunks = $this->prepare($this->createFile($mimeType, $content, $name), $service);
 
 		$this->assertSame([['content' => 'converted', 'extension' => 'mp3', 'offset' => 0.0]], $chunks);
 	}
@@ -345,7 +348,8 @@ class AudioTranscodingServiceTest extends TestCase {
 		$base = tempnam(sys_get_temp_dir(), 'oc_openai_test');
 		$path = $base . '.wav';
 		array_push($this->tempFiles, $base, $path);
-		$duration = 2 * AudioTranscodingService::CHUNK_DURATION_SECONDS + 100;
+		$chunkSeconds = 60;
+		$duration = 2 * $chunkSeconds + 30;
 		exec(implode(' ', array_map('escapeshellarg', [
 			$ffmpeg, '-nostdin', '-loglevel', 'error', '-y',
 			'-f', 'lavfi', '-i', 'sine=duration=' . $duration . ':sample_rate=8000',
@@ -355,13 +359,13 @@ class AudioTranscodingServiceTest extends TestCase {
 			$this->markTestSkipped('Could not generate test audio with ffmpeg');
 		}
 
-		$chunks = $this->prepare($this->createFile('video/mp4', (string)file_get_contents($path), 'long.wav'));
+		$chunks = $this->prepare($this->createFile('video/mp4', (string)file_get_contents($path), 'long.wav'), null, $chunkSeconds);
 
 		$this->assertCount(3, $chunks);
 		foreach ($chunks as $i => $chunk) {
 			$this->assertSame('mp3', FileFormatDetector::getAudioExtension($chunk['content']));
 			$this->assertLessThan(AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES, strlen($chunk['content']));
-			$this->assertEqualsWithDelta($i * AudioTranscodingService::CHUNK_DURATION_SECONDS, $chunk['offset'], 1);
+			$this->assertEqualsWithDelta($i * $chunkSeconds, $chunk['offset'], 1);
 		}
 		foreach ($this->tempFolders as $folder) {
 			$this->assertDirectoryDoesNotExist($folder);

@@ -22,21 +22,18 @@ use RuntimeException;
 /**
  * Turns an audio or video file into audio content a speech-to-text API accepts.
  *
- * Audio files within the upload limit, in a format common services accept, are
- * sent as they are. Everything else is converted with ffmpeg to compact mono MP3,
- * which keeps everything speech recognition needs, and split into chunks that
- * each fit the upload limit. When ffmpeg is not installed, or cannot convert a
- * file within the limit, the file is sent as it is.
+ * Files are converted with ffmpeg to compact mono MP3, which keeps everything
+ * speech recognition needs, and split into chunks of a length the service
+ * accepts. When ffmpeg is not installed, or cannot
+ * convert a file within the upload limit, the file is sent as it is.
  */
 class AudioTranscodingService {
 	/** Upload limit of the OpenAI transcription API */
 	public const MAX_UPLOAD_SIZE_BYTES = 25 * 1000 * 1000;
+	/** Constant bitrate of the converted audio, in bits per second */
+	public const MP3_BITRATE = 48_000;
 	/** Largest file sent unconverted when ffmpeg is missing, as it is held in memory for the upload */
 	public const MAX_UNCONVERTED_SIZE_BYTES = 200 * 1000 * 1000;
-	/** Below the 10 minute limit some services have per request, about 3 MB of MP3 at the target bitrate */
-	public const CHUNK_DURATION_SECONDS = 9 * 60;
-	/** Formats that the OpenAI API and other common services accept */
-	private const DIRECT_UPLOAD_EXTENSIONS = ['flac', 'mp3', 'mp4', 'mpeg', 'm4a', 'ogg', 'wav', 'webm'];
 	private const CHUNK_LIST_NAME = 'chunks.csv';
 	private const FFMPEG_TIMEOUT_SECONDS = 15 * 60;
 	private const MAX_LOGGED_STDERR_BYTES = 4096;
@@ -51,17 +48,16 @@ class AudioTranscodingService {
 	}
 
 	/**
-	 * Yields the audio to upload, one chunk at a time. Offsets are the start
-	 * of each chunk within the source file, in seconds.
+	 * Yields the audio to upload, one chunk of at most $chunkSeconds at a time.
+	 * Offsets are the start of each chunk within the source file, in seconds.
 	 *
 	 * @return Generator<int, array{content: string, extension: string, offset: float}>
 	 * @throws UserFacingProcessingException if the file is not audio or video, or cannot be converted
 	 * @throws \OCP\Files\NotPermittedException|\OCP\Lock\LockedException|\OCP\Files\GenericFileException if the file cannot be read
 	 */
-	public function prepareForTranscription(File $file): Generator {
+	public function prepareForTranscription(File $file, int $chunkSeconds): Generator {
 		$mimeType = $file->getMimeType();
-		$isVideo = str_starts_with($mimeType, 'video/');
-		if (!$isVideo && !str_starts_with($mimeType, 'audio/')) {
+		if (!str_starts_with($mimeType, 'video/') && !str_starts_with($mimeType, 'audio/')) {
 			throw new UserFacingProcessingException(
 				'Invalid input file type ' . $mimeType,
 				0,
@@ -71,15 +67,6 @@ class AudioTranscodingService {
 		}
 
 		$withinLimit = $file->getSize() <= self::MAX_UPLOAD_SIZE_BYTES;
-		if (!$isVideo && $withinLimit) {
-			$content = $file->getContent();
-			$extension = $this->detectExtension($content, $file);
-			if (in_array($extension, self::DIRECT_UPLOAD_EXTENSIONS, true)) {
-				yield ['content' => $content, 'extension' => $extension, 'offset' => 0.0];
-				return;
-			}
-		}
-
 		$ffmpeg = $this->findFfmpeg();
 		if ($ffmpeg === null) {
 			if ($file->getSize() > self::MAX_UNCONVERTED_SIZE_BYTES) {
@@ -98,7 +85,7 @@ class AudioTranscodingService {
 			return;
 		}
 
-		$chunks = $this->transcodeToMp3Chunks($file, $ffmpeg);
+		$chunks = $this->transcodeToMp3Chunks($file, $ffmpeg, $chunkSeconds);
 		try {
 			// runs ffmpeg, so that a failed conversion can still fall back to the original file
 			$chunks->current();
@@ -114,36 +101,41 @@ class AudioTranscodingService {
 	}
 
 	/**
+	 * The file as it is, with its audio format detected from the magic bytes, or else from the file name
+	 *
 	 * @return array{content: string, extension: string, offset: float}
 	 */
 	private function unconverted(File $file): array {
 		$content = $file->getContent();
-		return ['content' => $content, 'extension' => $this->detectExtension($content, $file) ?: 'mp3', 'offset' => 0.0];
+		$extension = FileFormatDetector::getAudioExtension($content)
+			?: strtolower(pathinfo($file->getName(), PATHINFO_EXTENSION))
+			?: 'mp3';
+		return ['content' => $content, 'extension' => $extension, 'offset' => 0.0];
 	}
 
 	/**
-	 * The audio format from the magic bytes of $content, or else from the file name
+	 * Longest chunk whose converted audio fits into $bytes, in seconds, with
+	 * 5% to spare for headers and chunks that run slightly long
 	 */
-	private function detectExtension(string $content, File $file): string {
-		return FileFormatDetector::getAudioExtension($content)
-			?: strtolower(pathinfo($file->getName(), PATHINFO_EXTENSION));
+	public static function chunkSecondsFittingInto(int $bytes): int {
+		return intdiv($bytes * 8 * 95, self::MP3_BITRATE * 100);
 	}
 
 	/**
 	 * ffmpeg arguments that write the first audio stream of $input as 16 kHz mono
-	 * MP3 chunks named chunk000.mp3, chunk001.mp3, ... into $outputDir, and list
-	 * each chunk with its start time in $outputDir/chunks.csv
+	 * MP3 chunks of $chunkSeconds named chunk000.mp3, chunk001.mp3, ... into
+	 * $outputDir, and list each chunk with its start time in $outputDir/chunks.csv
 	 *
 	 * @return list<string>
 	 */
-	public static function getTranscodeArgs(string $input, string $outputDir): array {
+	public static function getTranscodeArgs(string $input, string $outputDir, int $chunkSeconds): array {
 		return [
 			'-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
 			'-i', $input,
 			'-vn', '-map', '0:a:0',
 			'-ac', '1', '-ar', '16000',
-			'-c:a', 'libmp3lame', '-b:a', '48k',
-			'-f', 'segment', '-segment_time', (string)self::CHUNK_DURATION_SECONDS, '-reset_timestamps', '1',
+			'-c:a', 'libmp3lame', '-b:a', (string)intdiv(self::MP3_BITRATE, 1000) . 'k',
+			'-f', 'segment', '-segment_time', (string)$chunkSeconds, '-reset_timestamps', '1',
 			'-segment_list', $outputDir . '/' . self::CHUNK_LIST_NAME, '-segment_list_type', 'csv',
 			$outputDir . '/chunk%03d.mp3',
 		];
@@ -152,7 +144,7 @@ class AudioTranscodingService {
 	/**
 	 * @return Generator<int, array{content: string, extension: string, offset: float}>
 	 */
-	private function transcodeToMp3Chunks(File $file, string $ffmpeg): Generator {
+	private function transcodeToMp3Chunks(File $file, string $ffmpeg, int $chunkSeconds): Generator {
 		$inputPath = $this->tempManager->getTemporaryFile();
 		$outputDir = $this->tempManager->getTemporaryFolder();
 		try {
@@ -161,7 +153,7 @@ class AudioTranscodingService {
 			}
 			$outputDir = rtrim($outputDir, '/');
 			$this->copyToLocalFile($file, $inputPath);
-			$this->runFfmpeg($ffmpeg, self::getTranscodeArgs($inputPath, $outputDir), $file->getPath());
+			$this->runFfmpeg($ffmpeg, self::getTranscodeArgs($inputPath, $outputDir, $chunkSeconds), $file->getPath());
 			unlink($inputPath);
 
 			$chunks = $this->readChunkList($outputDir . '/' . self::CHUNK_LIST_NAME);

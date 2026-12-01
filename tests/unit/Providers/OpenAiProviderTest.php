@@ -122,6 +122,15 @@ class OpenAiProviderTest extends TestCase {
 
 		$this->rootFolder = $this->createMock(\OCP\Files\IRootFolder::class);
 
+		// without ffmpeg, so that the audio is uploaded as it is whatever the test machine has installed
+		$binaryFinder = $this->createMock(\OCP\IBinaryFinder::class);
+		$binaryFinder->method('findBinaryPath')->willReturn(false);
+		$config = $this->createMock(\OCP\IConfig::class);
+		$config->method('getSystemValueString')->willReturn('');
+		$audioTranscodingService = new \OCA\OpenAi\Service\AudioTranscodingService(
+			$binaryFinder, $config, \OCP\Server::get(\OCP\ITempManager::class),
+			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
+		);
 		$this->openAiApiService = new OpenAiAPIService(
 			\OCP\Server::get(\Psr\Log\LoggerInterface::class),
 			$this->createMock(\OCP\IL10N::class),
@@ -140,7 +149,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->createMock(\OCP\Notification\IManager::class),
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
-			\OCP\Server::get(\OCA\OpenAi\Service\AudioTranscodingService::class),
+			$audioTranscodingService,
 			$clientService,
 			true,
 		);
