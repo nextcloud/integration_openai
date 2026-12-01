@@ -130,7 +130,7 @@ class OpenAiProviderTest extends TestCase {
 		$audioTranscodingService = new \OCA\OpenAi\Service\AudioTranscodingService(
 			$binaryFinder, $config, \OCP\Server::get(\OCP\ITempManager::class),
 			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
-			$this->createMock(\OCP\ICacheFactory::class),
+			$this->createMock(\OCP\IAppConfig::class),
 		);
 		$this->openAiApiService = new OpenAiAPIService(
 			\OCP\Server::get(\Psr\Log\LoggerInterface::class),

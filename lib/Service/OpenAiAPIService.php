@@ -12,6 +12,7 @@ use Exception;
 use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\ServerException;
+use GuzzleHttp\Psr7\CachingStream;
 use GuzzleHttp\Psr7\Utils as Psr7Utils;
 use GuzzleHttp\Utils;
 use OCA\OpenAi\AppInfo\Application;
@@ -863,10 +864,14 @@ class OpenAiAPIService {
 				if ($parts !== []) {
 					$this->checkTranscriptionQuota($userId, $service);
 				}
+				$audio = Psr7Utils::streamFor($chunk['stream'], ['size' => $chunk['size']]);
+				if (!$audio->isSeekable()) {
+					// keeps what was sent in a temporary stream, so that a rate-limited upload can be repeated
+					$audio = new CachingStream($audio);
+				}
 				$parts[] = [
 					'body' => $this->transcribe(
-						$userId, $service, Psr7Utils::streamFor($chunk['stream'], ['size' => $chunk['size']]), $chunk['extension'],
-						$translate, $model, $language, $responseFormat,
+						$userId, $service, $audio, $chunk['extension'], $translate, $model, $language, $responseFormat,
 					),
 					'offset' => $chunk['offset'],
 				];

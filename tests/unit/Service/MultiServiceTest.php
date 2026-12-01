@@ -101,7 +101,7 @@ class MultiServiceTest extends TestCase {
 		$this->openAiApiService = $this->createApiService(new AudioTranscodingService(
 			$binaryFinder, $config, \OCP\Server::get(\OCP\ITempManager::class),
 			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
-			$this->createMock(\OCP\ICacheFactory::class),
+			$this->createMock(\OCP\IAppConfig::class),
 		));
 	}
 
@@ -585,7 +585,7 @@ class MultiServiceTest extends TestCase {
 		}
 	}
 
-	public function testRateLimitedUploadIsNotRetriedWhenTheStreamCannotBeRewound(): void {
+	public function testUploadThatCannotBeRewoundIsMadeRewindable(): void {
 		$service = $this->addService([
 			'url' => self::TRANSCRIPTION_BASE,
 			'api_key' => self::APIKEY_TRANSCRIPTION,
@@ -595,15 +595,18 @@ class MultiServiceTest extends TestCase {
 		$transcoding->method('prepareForTranscription')->willReturnCallback(static function () {
 			yield ['stream' => popen('printf audio', 'r'), 'size' => 5, 'extension' => 'mp3', 'offset' => 0.0];
 		});
-		$url = self::TRANSCRIPTION_BASE . '/audio/transcriptions';
-		$this->iClient->expects($this->once())->method('post')->willThrowException(new \GuzzleHttp\Exception\ClientException(
-			'Too many requests',
-			new \GuzzleHttp\Psr7\Request('POST', $url),
-			new \GuzzleHttp\Psr7\Response(429, [], '{"error": {"message": "Rate limit reached"}}'),
-		));
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn('{"text": "Transcribed text"}');
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$this->iClient->expects($this->once())->method('post')->with($this->anything(), $this->callback(function (array $options): bool {
+			$upload = $options['multipart'][1]['contents'];
+			$this->assertSame('audio', $upload->getContents());
+			$this->assertTrue(OpenAiAPIService::rewindUploadStreams(['file' => $options['multipart'][1]]));
+			$this->assertSame('audio', $upload->getContents());
+			return true;
+		}))->willReturn($iResponse);
 
-		$this->expectException(\Exception::class);
-		$this->expectExceptionMessage('Rate limit reached');
 		$this->createApiService($transcoding)->transcribeFile(
 			self::TEST_USER1, $service, $this->createMock(\OCP\Files\File::class), false, self::TRANSCRIPTION_MODEL,
 		);

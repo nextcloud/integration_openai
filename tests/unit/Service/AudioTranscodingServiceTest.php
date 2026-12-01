@@ -12,9 +12,8 @@ namespace OCA\OpenAi\Tests\Unit\Service;
 use OCA\OpenAi\Service\AudioTranscodingService;
 use OCA\OpenAi\Service\FileFormatDetector;
 use OCP\Files\File;
+use OCP\IAppConfig;
 use OCP\IBinaryFinder;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IConfig;
 use OCP\IL10N;
 use OCP\ITempManager;
@@ -29,9 +28,9 @@ class AudioTranscodingServiceTest extends TestCase {
 	private IBinaryFinder&MockObject $binaryFinder;
 	private ITempManager&MockObject $tempManager;
 	private LoggerInterface&MockObject $logger;
-	private ICacheFactory&MockObject $cacheFactory;
-	/** @var array<string, mixed> */
-	private array $cachedValues = [];
+	private IAppConfig&MockObject $appConfig;
+	/** @var array<string, int> */
+	private array $appConfigValues = [];
 	private AudioTranscodingService $service;
 	/** @var list<string> */
 	private array $tempFiles = [];
@@ -46,14 +45,14 @@ class AudioTranscodingServiceTest extends TestCase {
 		parent::setUp();
 		$this->binaryFinder = $this->createMock(IBinaryFinder::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
-		$cache = $this->createMock(ICache::class);
-		$cache->method('get')->willReturnCallback(fn (string $key) => $this->cachedValues[$key] ?? null);
-		$cache->method('set')->willReturnCallback(function (string $key, mixed $value): bool {
-			$this->cachedValues[$key] = $value;
+		$this->appConfig = $this->createMock(IAppConfig::class);
+		$this->appConfig->method('getValueInt')->willReturnCallback(
+			fn (string $app, string $key, int $default) => $this->appConfigValues[$key] ?? $default,
+		);
+		$this->appConfig->method('setValueInt')->willReturnCallback(function (string $app, string $key, int $value): bool {
+			$this->appConfigValues[$key] = $value;
 			return true;
 		});
-		$this->cacheFactory = $this->createMock(ICacheFactory::class);
-		$this->cacheFactory->method('createDistributed')->willReturn($cache);
 		$this->tempManager = $this->createMock(ITempManager::class);
 		$this->tempManager->method('getTemporaryFile')->willReturnCallback(function (string $postFix = '') {
 			$base = tempnam(sys_get_temp_dir(), 'oc_openai_test');
@@ -90,7 +89,7 @@ class AudioTranscodingServiceTest extends TestCase {
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 		return new AudioTranscodingService(
-			$this->binaryFinder, $config, $tempManager ?? $this->tempManager, $l10n, $this->logger, $this->cacheFactory,
+			$this->binaryFinder, $config, $tempManager ?? $this->tempManager, $l10n, $this->logger, $this->appConfig,
 		);
 	}
 
@@ -180,12 +179,15 @@ class AudioTranscodingServiceTest extends TestCase {
 		$this->assertYieldedStreamsAreClosed();
 	}
 
-	public function testMissingFfmpegIsLoggedOnlyOnce(): void {
+	public function testMissingFfmpegIsLoggedOnceADay(): void {
 		$this->binaryFinder->method('findBinaryPath')->with('ffmpeg')->willReturn(false);
-		$this->logger->expects($this->once())->method('warning')->with($this->stringContains('ffmpeg was not found'));
+		$this->logger->expects($this->exactly(2))->method('warning')->with($this->stringContains('ffmpeg was not found'));
 
 		$this->prepare($this->createFile('audio/mpeg', 'first', 'first.mp3'));
 		$this->prepare($this->createFile('audio/mpeg', 'second', 'second.mp3'));
+		// a day later
+		$this->appConfigValues['ffmpeg_missing_warned_at'] -= 24 * 60 * 60;
+		$this->prepare($this->createFile('audio/mpeg', 'third', 'third.mp3'));
 	}
 
 	public function testConfiguredFfmpegPathTakesPrecedence(): void {
@@ -270,6 +272,10 @@ class AudioTranscodingServiceTest extends TestCase {
 			'ffmpeg fails' => ['echo boom >&2; exit 1', 'exit code 1: boom'],
 			'no output' => ['exit 0', 'ffmpeg produced no output'],
 			'empty chunk' => ['printf "chunk000.mp3,0.0,1.0\n" > "$dir/chunks.csv"; : > "$dir/chunk000.mp3"', 'ffmpeg produced an empty chunk'],
+			'later chunk empty' => [
+				'printf "chunk000.mp3,0.0,1.0\nchunk001.mp3,1.0,2.0\n" > "$dir/chunks.csv"; printf first > "$dir/chunk000.mp3"; : > "$dir/chunk001.mp3"',
+				'ffmpeg produced an empty chunk',
+			],
 		];
 	}
 
@@ -288,6 +294,22 @@ class AudioTranscodingServiceTest extends TestCase {
 		foreach ($this->tempFolders as $folder) {
 			$this->assertDirectoryDoesNotExist($folder);
 		}
+	}
+
+	public function testFfmpegClosingItsErrorOutputEarlyDoesNotKeepTheCpuBusy(): void {
+		$service = $this->createServiceWithFakeFfmpeg(
+			'exec 2>&-; sleep 1; printf "chunk000.mp3,0.0,1.0\n" > "$dir/chunks.csv"; printf converted > "$dir/chunk000.mp3"',
+		);
+		$cpuSeconds = static function (): float {
+			$usage = getrusage();
+			return $usage['ru_utime.tv_sec'] + $usage['ru_utime.tv_usec'] / 1e6 + $usage['ru_stime.tv_sec'] + $usage['ru_stime.tv_usec'] / 1e6;
+		};
+
+		$before = $cpuSeconds();
+		$chunks = $this->prepare($this->createFile('video/mp4', 'mp4 bytes', 'clip.mp4'), $service);
+
+		$this->assertSame([['content' => 'converted', 'extension' => 'mp3', 'offset' => 0.0]], $chunks);
+		$this->assertLessThan(0.5, $cpuSeconds() - $before);
 	}
 
 	public function testTemporaryFileIsRemovedWhenTheFolderCannotBeCreated(): void {

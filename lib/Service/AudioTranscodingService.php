@@ -12,8 +12,8 @@ namespace OCA\OpenAi\Service;
 use Generator;
 use OCA\OpenAi\AppInfo\Application;
 use OCP\Files\File;
+use OCP\IAppConfig;
 use OCP\IBinaryFinder;
-use OCP\ICacheFactory;
 use OCP\IConfig;
 use OCP\IL10N;
 use OCP\ITempManager;
@@ -45,7 +45,7 @@ class AudioTranscodingService {
 		private ITempManager $tempManager,
 		private IL10N $l10n,
 		private LoggerInterface $logger,
-		private ICacheFactory $cacheFactory,
+		private IAppConfig $appConfig,
 	) {
 	}
 
@@ -177,12 +177,18 @@ class AudioTranscodingService {
 			if ($chunks === []) {
 				throw $this->conversionFailed('ffmpeg produced no output for ' . $file->getPath());
 			}
+			// all chunks are checked before the first is uploaded, so that a broken
+			// conversion can still fall back to the original file
+			$checkedChunks = [];
 			foreach ($chunks as [$name, $offset]) {
 				$path = $outputDir . '/' . $name;
 				$size = is_file($path) ? filesize($path) : false;
 				if ($size === false || $size === 0) {
 					throw $this->conversionFailed('ffmpeg produced an empty chunk for ' . $file->getPath());
 				}
+				$checkedChunks[] = [$path, $size, $offset];
+			}
+			foreach ($checkedChunks as [$path, $size, $offset]) {
 				$stream = fopen($path, 'r');
 				if ($stream === false) {
 					throw new RuntimeException('Could not open the transcoded chunk ' . $path);
@@ -235,14 +241,15 @@ class AudioTranscodingService {
 	}
 
 	/**
-	 * Logs that ffmpeg is missing at most once a day, as every transcription would repeat it
+	 * Logs that ffmpeg is missing at most once a day, as every transcription would repeat it.
+	 * The time is kept in the app config, which unlike a cache exists on every installation.
 	 */
 	private function warnAboutMissingFfmpeg(): void {
-		$cache = $this->cacheFactory->createDistributed(Application::APP_ID);
-		if ($cache->get('ffmpeg_missing_warned') !== null) {
+		$lastWarning = $this->appConfig->getValueInt(Application::APP_ID, 'ffmpeg_missing_warned_at', 0, lazy: true);
+		if (time() - $lastWarning < self::FFMPEG_MISSING_WARNING_INTERVAL_SECONDS) {
 			return;
 		}
-		$cache->set('ffmpeg_missing_warned', true, self::FFMPEG_MISSING_WARNING_INTERVAL_SECONDS);
+		$this->appConfig->setValueInt(Application::APP_ID, 'ffmpeg_missing_warned_at', time(), lazy: true);
 		$this->logger->warning(
 			'ffmpeg was not found on the server, so audio is transcribed unconverted: long recordings are not split'
 			. ' into chunks and video files are only accepted by some services. Install ffmpeg, or set its path'
@@ -302,6 +309,11 @@ class AudioTranscodingService {
 				fclose($pipes[2]);
 				proc_close($process);
 				throw $this->conversionFailed('ffmpeg timed out after ' . self::FFMPEG_TIMEOUT_SECONDS . ' seconds on ' . $sourcePath);
+			}
+			if (feof($pipes[2])) {
+				// stream_select would return at once on a closed pipe
+				usleep(100_000);
+				continue;
 			}
 			$read = [$pipes[2]];
 			$write = null;
