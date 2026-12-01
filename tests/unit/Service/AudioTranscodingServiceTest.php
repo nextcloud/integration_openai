@@ -26,15 +26,21 @@ class AudioTranscodingServiceTest extends TestCase {
 
 	private IBinaryFinder&MockObject $binaryFinder;
 	private ITempManager&MockObject $tempManager;
+	private LoggerInterface&MockObject $logger;
 	private AudioTranscodingService $service;
 	/** @var list<string> */
 	private array $tempFiles = [];
 	/** @var list<string> */
 	private array $tempFolders = [];
+	/** @var list<resource> */
+	private array $yieldedStreams = [];
+	/** @var list<int> */
+	private array $yieldedSizes = [];
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->binaryFinder = $this->createMock(IBinaryFinder::class);
+		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->tempManager = $this->createMock(ITempManager::class);
 		$this->tempManager->method('getTemporaryFile')->willReturnCallback(function (string $postFix = '') {
 			$base = tempnam(sys_get_temp_dir(), 'oc_openai_test');
@@ -71,7 +77,7 @@ class AudioTranscodingServiceTest extends TestCase {
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 		return new AudioTranscodingService(
-			$this->binaryFinder, $config, $tempManager ?? $this->tempManager, $l10n, $this->createMock(LoggerInterface::class),
+			$this->binaryFinder, $config, $tempManager ?? $this->tempManager, $l10n, $this->logger,
 		);
 	}
 
@@ -94,7 +100,6 @@ class AudioTranscodingServiceTest extends TestCase {
 		$file->method('getSize')->willReturn($size ?? strlen($content));
 		$file->method('getName')->willReturn($name);
 		$file->method('getPath')->willReturn('/user/files/' . $name);
-		$file->method('getContent')->willReturn($content);
 		$file->method('fopen')->willReturnCallback(static function () use ($content) {
 			$stream = fopen('php://memory', 'r+');
 			fwrite($stream, $content);
@@ -105,10 +110,24 @@ class AudioTranscodingServiceTest extends TestCase {
 	}
 
 	/**
+	 * Reads each chunk while it is current, as its stream is closed when the next one is requested
+	 *
 	 * @return list<array{content: string, extension: string, offset: float}>
 	 */
 	private function prepare(File $file, ?AudioTranscodingService $service = null, int $chunkSeconds = 300): array {
-		return iterator_to_array(($service ?? $this->service)->prepareForTranscription($file, $chunkSeconds), false);
+		$chunks = [];
+		foreach (($service ?? $this->service)->prepareForTranscription($file, $chunkSeconds) as $chunk) {
+			$this->yieldedStreams[] = $chunk['stream'];
+			$this->yieldedSizes[] = $chunk['size'];
+			$chunks[] = ['content' => stream_get_contents($chunk['stream']), 'extension' => $chunk['extension'], 'offset' => $chunk['offset']];
+		}
+		return $chunks;
+	}
+
+	private function assertYieldedStreamsAreClosed(): void {
+		foreach ($this->yieldedStreams as $stream) {
+			$this->assertFalse(is_resource($stream));
+		}
 	}
 
 	public function testNonMediaFileIsRejected(): void {
@@ -125,8 +144,9 @@ class AudioTranscodingServiceTest extends TestCase {
 			'wav detected from content' => ['audio/wav', "RIFF\0\0\0\0WAVEfmt ", 'recording.mp3', null, 'wav'],
 			'format from file name' => ['audio/webm', 'unknown bytes', 'recording.WEBM', null, 'webm'],
 			'small video' => ['video/webm', 'webm bytes', 'recording.webm', null, 'webm'],
-			'large video' => ['video/mp4', 'mp4 bytes', 'clip.mp4', AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES + 1, 'mp4'],
-			'large audio' => ['audio/wav', 'wav bytes', 'long.wav', AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES + 1, 'wav'],
+			'large video' => ['video/mp4', 'mp4 bytes', 'clip.mp4', 26 * 1000 * 1000, 'mp4'],
+			'large audio' => ['audio/wav', 'wav bytes', 'long.wav', 26 * 1000 * 1000, 'wav'],
+			'huge video' => ['video/mp4', 'mp4 bytes', 'huge.mp4', 2 * 1000 * 1000 * 1000, 'mp4'],
 			'unusual format' => ['audio/aac', self::ADTS_AAC, 'memo.aac', null, 'aac'],
 			'unknown format' => ['audio/x-unknown', 'unknown bytes', 'recording', null, 'mp3'],
 		];
@@ -137,23 +157,14 @@ class AudioTranscodingServiceTest extends TestCase {
 	 */
 	public function testFileIsSentUnconvertedWithoutFfmpeg(string $mimeType, string $content, string $name, ?int $size, string $expectedExtension): void {
 		$this->binaryFinder->method('findBinaryPath')->with('ffmpeg')->willReturn(false);
-
-		$chunks = $this->prepare($this->createFile($mimeType, $content, $name, $size));
-
-		$this->assertSame([['content' => $content, 'extension' => $expectedExtension, 'offset' => 0.0]], $chunks);
-	}
-
-	public function testVeryLargeFileWithoutFfmpegFails(): void {
-		$this->binaryFinder->method('findBinaryPath')->with('ffmpeg')->willReturn(false);
-		$file = $this->createFile('video/mp4', 'mp4 bytes', 'huge.mp4', AudioTranscodingService::MAX_UNCONVERTED_SIZE_BYTES + 1);
+		$file = $this->createFile($mimeType, $content, $name, $size);
 		$file->expects($this->never())->method('getContent');
 
-		try {
-			$this->prepare($file);
-			$this->fail('Expected a user facing exception');
-		} catch (UserFacingProcessingException $e) {
-			$this->assertStringContainsString('ffmpeg', $e->getUserFacingMessage());
-		}
+		$chunks = $this->prepare($file);
+
+		$this->assertSame([['content' => $content, 'extension' => $expectedExtension, 'offset' => 0.0]], $chunks);
+		$this->assertSame([$size ?? strlen($content)], $this->yieldedSizes);
+		$this->assertYieldedStreamsAreClosed();
 	}
 
 	public function testConfiguredFfmpegPathTakesPrecedence(): void {
@@ -162,19 +173,19 @@ class AudioTranscodingServiceTest extends TestCase {
 			'/nonexistent/ffmpeg',
 			$this->createConfiguredMock(ITempManager::class, ['getTemporaryFile' => false, 'getTemporaryFolder' => false]),
 		);
-		$file = $this->createFile('video/mp4', 'data', 'input.mp4', AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES + 1);
+		$this->logger->expects($this->once())->method('info')->with($this->stringContains('unconverted'));
 
-		$this->expectException(\RuntimeException::class);
-		$this->expectExceptionMessage('Could not create temporary files');
-		$this->prepare($file, $service);
+		$chunks = $this->prepare($this->createFile('video/mp4', 'data', 'input.mp4'), $service);
+
+		$this->assertSame([['content' => 'data', 'extension' => 'mp4', 'offset' => 0.0]], $chunks);
 	}
 
 	public function testChunkSecondsFittingInto(): void {
 		// 25 MB of 48 kbit/s MP3 is 4166 seconds, minus 5%
 		$this->assertSame(3958, AudioTranscodingService::chunkSecondsFittingInto(25 * 1000 * 1000));
 		$this->assertLessThan(
-			AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES,
-			AudioTranscodingService::chunkSecondsFittingInto(AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES) * AudioTranscodingService::MP3_BITRATE / 8,
+			25 * 1000 * 1000,
+			AudioTranscodingService::chunkSecondsFittingInto(25 * 1000 * 1000) * AudioTranscodingService::MP3_BITRATE / 8,
 		);
 	}
 
@@ -226,6 +237,8 @@ class AudioTranscodingServiceTest extends TestCase {
 			['content' => 'first', 'extension' => 'mp3', 'offset' => 0.0],
 			['content' => 'second', 'extension' => 'mp3', 'offset' => 540.024],
 		], $chunks);
+		$this->assertSame([5, 6], $this->yieldedSizes);
+		$this->assertYieldedStreamsAreClosed();
 		foreach ($this->tempFolders as $folder) {
 			$this->assertDirectoryDoesNotExist($folder);
 		}
@@ -242,31 +255,18 @@ class AudioTranscodingServiceTest extends TestCase {
 	/**
 	 * @dataProvider failedConversionProvider
 	 */
-	public function testFailedConversionOfLargeFileFails(string $script, string $expectedReason): void {
+	public function testFailedConversionFallsBackToTheOriginal(string $script, string $expectedReason): void {
 		$service = $this->createServiceWithFakeFfmpeg($script);
-		$file = $this->createFile('audio/wav', 'wav bytes', 'long.wav', AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES + 1);
+		$this->logger->expects($this->exactly(2))->method('warning')->with($this->stringContains($expectedReason));
 
-		try {
-			$this->prepare($file, $service);
-			$this->fail('Expected a user facing exception');
-		} catch (UserFacingProcessingException $e) {
-			$this->assertStringContainsString($expectedReason, $e->getMessage());
-			$this->assertSame('Could not extract the audio from the input file.', $e->getUserFacingMessage());
+		foreach ([null, 26 * 1000 * 1000] as $size) {
+			$chunks = $this->prepare($this->createFile('video/mp4', 'mp4 bytes', 'clip.mp4', $size), $service);
+
+			$this->assertSame([['content' => 'mp4 bytes', 'extension' => 'mp4', 'offset' => 0.0]], $chunks);
 		}
 		foreach ($this->tempFolders as $folder) {
 			$this->assertDirectoryDoesNotExist($folder);
 		}
-	}
-
-	/**
-	 * @dataProvider failedConversionProvider
-	 */
-	public function testFailedConversionOfSmallFileFallsBackToTheOriginal(string $script): void {
-		$service = $this->createServiceWithFakeFfmpeg($script);
-
-		$chunks = $this->prepare($this->createFile('video/mp4', 'mp4 bytes', 'clip.mp4'), $service);
-
-		$this->assertSame([['content' => 'mp4 bytes', 'extension' => 'mp4', 'offset' => 0.0]], $chunks);
 	}
 
 	public function testTemporaryFileIsRemovedWhenTheFolderCannotBeCreated(): void {
@@ -274,22 +274,18 @@ class AudioTranscodingServiceTest extends TestCase {
 		$this->tempFiles[] = $inputPath;
 		$tempManager = $this->createConfiguredMock(ITempManager::class, ['getTemporaryFile' => $inputPath, 'getTemporaryFolder' => false]);
 		$service = $this->createService('/nonexistent/ffmpeg', $tempManager);
-		$file = $this->createFile('video/mp4', 'mp4 bytes', 'clip.mp4', AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES + 1);
 
-		try {
-			$this->prepare($file, $service);
-			$this->fail('Expected a runtime exception');
-		} catch (\RuntimeException $e) {
-			$this->assertStringContainsString('Could not create temporary files', $e->getMessage());
-		}
+		$chunks = $this->prepare($this->createFile('video/mp4', 'mp4 bytes', 'clip.mp4'), $service);
+
+		$this->assertSame([['content' => 'mp4 bytes', 'extension' => 'mp4', 'offset' => 0.0]], $chunks);
 		$this->assertFileDoesNotExist($inputPath);
 	}
 
-	public function testUnreadableLargeFileFails(): void {
+	public function testUnreadableFileFails(): void {
 		$service = $this->createServiceWithFakeFfmpeg('exit 0');
 		$file = $this->createMock(File::class);
 		$file->method('getMimeType')->willReturn('video/mp4');
-		$file->method('getSize')->willReturn(AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES + 1);
+		$file->method('getSize')->willReturn(26 * 1000 * 1000);
 		$file->method('getPath')->willReturn('/user/files/clip.mp4');
 		$file->method('fopen')->willReturn(false);
 
@@ -364,7 +360,7 @@ class AudioTranscodingServiceTest extends TestCase {
 		$this->assertCount(3, $chunks);
 		foreach ($chunks as $i => $chunk) {
 			$this->assertSame('mp3', FileFormatDetector::getAudioExtension($chunk['content']));
-			$this->assertLessThan(AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES, strlen($chunk['content']));
+			$this->assertLessThan(25 * 1000 * 1000, strlen($chunk['content']));
 			$this->assertEqualsWithDelta($i * $chunkSeconds, $chunk['offset'], 1);
 		}
 		foreach ($this->tempFolders as $folder) {

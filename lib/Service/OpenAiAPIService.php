@@ -12,6 +12,7 @@ use Exception;
 use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\ServerException;
+use GuzzleHttp\Psr7\Utils as Psr7Utils;
 use GuzzleHttp\Utils;
 use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Db\QuotaUsageMapper;
@@ -31,6 +32,7 @@ use OCP\Lock\LockedException;
 use OCP\Notification\IManager as INotificationManager;
 use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
+use Psr\Http\Message\StreamInterface;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use function json_encode;
@@ -828,7 +830,7 @@ class OpenAiAPIService {
 		return $this->transcribe(
 			$userId,
 			$service,
-			base64_decode(str_replace('data:audio/mp3;base64,', '', $audioBase64)),
+			Psr7Utils::streamFor(base64_decode(str_replace('data:audio/mp3;base64,', '', $audioBase64))),
 			'mp3',
 			$translate,
 			$model
@@ -862,7 +864,10 @@ class OpenAiAPIService {
 					$this->checkTranscriptionQuota($userId, $service);
 				}
 				$parts[] = [
-					'body' => $this->transcribe($userId, $service, $chunk['content'], $chunk['extension'], $translate, $model, $language, $responseFormat),
+					'body' => $this->transcribe(
+						$userId, $service, Psr7Utils::streamFor($chunk['stream'], ['size' => $chunk['size']]), $chunk['extension'],
+						$translate, $model, $language, $responseFormat,
+					),
 					'offset' => $chunk['offset'],
 				];
 			}
@@ -891,8 +896,8 @@ class OpenAiAPIService {
 
 	/**
 	 * @param string|null $userId
-	 * @param string $audioFileContent
-	 * @param string $extension file extension matching the format of the audio content
+	 * @param StreamInterface $audio the audio, which is read while it is uploaded
+	 * @param string $extension file extension matching the format of the audio
 	 * @param bool $translate
 	 * @param string $model
 	 * @param string $language
@@ -903,7 +908,7 @@ class OpenAiAPIService {
 	private function transcribe(
 		?string $userId,
 		ServiceConfig $service,
-		string $audioFileContent,
+		StreamInterface $audio,
 		string $extension,
 		bool $translate = true,
 		string $model = Application::DEFAULT_MODEL_ID,
@@ -917,7 +922,7 @@ class OpenAiAPIService {
 		}
 		$params['file'] = [
 			'name' => 'file',
-			'contents' => $audioFileContent,
+			'contents' => $audio,
 			'filename' => 'file.' . $extension,
 		];
 		$params['response_format'] = $responseFormat;
@@ -1550,7 +1555,9 @@ class OpenAiAPIService {
 			];
 		} catch (ClientException|ServerException $e) {
 			if ($e->getResponse()->getStatusCode() === Http::STATUS_TOO_MANY_REQUESTS) {
-				if ($retryCount < 3 && $this->isCLI) {
+				if ($retryCount < 3 && $this->isCLI && !self::rewindUploadStreams($params)) {
+					$this->logger->warning('Rate limit exceeded, the upload cannot be repeated', ['retry_count' => $retryCount]);
+				} elseif ($retryCount < 3 && $this->isCLI) {
 					if (empty($e->getResponse()->getHeader('Retry-After'))) {
 						$sleep = random_int(10, 120);
 					} else {
@@ -1622,6 +1629,24 @@ class OpenAiAPIService {
 				userFacingMessage: $this->l10n->t('%s API error: AI backend is currently not reachable. Contact your system administrator.', [$service->getDisplayName()]),
 			);
 		}
+	}
+
+	/**
+	 * Rewinds the streams of a multipart upload so that it can be sent again
+	 *
+	 * @param array<string, mixed> $params
+	 * @return bool false if one of the streams cannot be rewound
+	 */
+	public static function rewindUploadStreams(array $params): bool {
+		foreach ($params as $value) {
+			if (is_array($value) && ($value['contents'] ?? null) instanceof StreamInterface) {
+				if (!$value['contents']->isSeekable()) {
+					return false;
+				}
+				$value['contents']->rewind();
+			}
+		}
+		return true;
 	}
 
 	/**

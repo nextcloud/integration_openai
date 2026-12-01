@@ -1045,6 +1045,12 @@ class OpenAiProviderTest extends TestCase {
 		$file->method('getSize')->willReturn(strlen($inputSpeech));
 		$file->method('getName')->willReturn('speech.mp3');
 		$file->method('getContent')->willReturn($inputSpeech);
+		$file->method('fopen')->willReturnCallback(static function () use ($inputSpeech) {
+			$stream = fopen('php://memory', 'r+');
+			fwrite($stream, $inputSpeech);
+			rewind($stream);
+			return $stream;
+		});
 
 		$transcribedText = 'Hello world';
 		$translatedText = 'Bonjour le monde';

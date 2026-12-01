@@ -159,6 +159,16 @@ class MultiServiceTest extends TestCase {
 	/**
 	 * @param array<string, mixed> $values
 	 */
+	/**
+	 * @return resource
+	 */
+	private static function stream(string $content) {
+		$stream = fopen('php://memory', 'r+');
+		fwrite($stream, $content);
+		rewind($stream);
+		return $stream;
+	}
+
 	private function addService(array $values): ServiceConfig {
 		$service = $this->servicesService->addService($values);
 		$this->createdServices[] = $service;
@@ -462,7 +472,7 @@ class MultiServiceTest extends TestCase {
 		$file->method('getMimeType')->willReturn('audio/mpeg');
 		$file->method('getSize')->willReturn(strlen($inputSpeech));
 		$file->method('getName')->willReturn($fileName);
-		$file->method('getContent')->willReturn($inputSpeech);
+		$file->method('fopen')->willReturnCallback(static fn () => self::stream($inputSpeech));
 
 		$response = json_encode([
 			'text' => 'Transcribed text'
@@ -481,7 +491,15 @@ class MultiServiceTest extends TestCase {
 		$iResponse->method('getBody')->willReturn($response);
 		$iResponse->method('getStatusCode')->willReturn(200);
 
-		$this->iClient->expects($this->once())->method('post')->with($url, $options)->willReturn($iResponse);
+		$this->iClient->expects($this->once())->method('post')->with($url, $this->callback(function (array $actual) use ($options, $inputSpeech): bool {
+			$upload = $actual['multipart'][1]['contents'];
+			$this->assertInstanceOf(\Psr\Http\Message\StreamInterface::class, $upload);
+			$this->assertSame(strlen($inputSpeech), $upload->getSize());
+			$this->assertSame($inputSpeech, (string)$upload);
+			$actual['multipart'][1]['contents'] = $inputSpeech;
+			$this->assertEquals($options, $actual);
+			return true;
+		}))->willReturn($iResponse);
 
 		$audioToTextProvider->process(self::TEST_USER1, ['input' => $file], fn () => null);
 	}
@@ -518,8 +536,8 @@ class MultiServiceTest extends TestCase {
 		$transcoding->method('prepareForTranscription')
 			->with($this->anything(), $service->getTranscriptionChunkSeconds())
 			->willReturnCallback(static function () {
-				yield ['content' => 'chunk 1', 'extension' => 'mp3', 'offset' => 0.0];
-				yield ['content' => 'chunk 2', 'extension' => 'mp3', 'offset' => 1200.024];
+				yield ['stream' => self::stream('chunk 1'), 'size' => 7, 'extension' => 'mp3', 'offset' => 0.0];
+				yield ['stream' => self::stream('chunk 2'), 'size' => 7, 'extension' => 'mp3', 'offset' => 1200.024];
 			});
 		$responses = array_map(function (array $response) {
 			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
@@ -547,8 +565,8 @@ class MultiServiceTest extends TestCase {
 		\OCP\Server::get(QuotaRuleService::class)->clearCache();
 		$transcoding = $this->createMock(AudioTranscodingService::class);
 		$transcoding->method('prepareForTranscription')->willReturnCallback(static function () {
-			yield ['content' => 'chunk 1', 'extension' => 'mp3', 'offset' => 0.0];
-			yield ['content' => 'chunk 2', 'extension' => 'mp3', 'offset' => 540.0];
+			yield ['stream' => self::stream('chunk 1'), 'size' => 7, 'extension' => 'mp3', 'offset' => 0.0];
+			yield ['stream' => self::stream('chunk 2'), 'size' => 7, 'extension' => 'mp3', 'offset' => 540.0];
 		});
 		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
 		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
@@ -564,6 +582,45 @@ class MultiServiceTest extends TestCase {
 		} catch (\Exception $e) {
 			$this->assertSame(\OCP\AppFramework\Http::STATUS_TOO_MANY_REQUESTS, $e->getCode());
 		}
+	}
+
+	public function testRateLimitedUploadIsNotRetriedWhenTheStreamCannotBeRewound(): void {
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+		]);
+		$transcoding = $this->createMock(AudioTranscodingService::class);
+		$transcoding->method('prepareForTranscription')->willReturnCallback(static function () {
+			yield ['stream' => popen('printf audio', 'r'), 'size' => 5, 'extension' => 'mp3', 'offset' => 0.0];
+		});
+		$url = self::TRANSCRIPTION_BASE . '/audio/transcriptions';
+		$this->iClient->expects($this->once())->method('post')->willThrowException(new \GuzzleHttp\Exception\ClientException(
+			'Too many requests',
+			new \GuzzleHttp\Psr7\Request('POST', $url),
+			new \GuzzleHttp\Psr7\Response(429, [], '{"error": {"message": "Rate limit reached"}}'),
+		));
+
+		$this->expectException(\Exception::class);
+		$this->expectExceptionMessage('Rate limit reached');
+		$this->createApiService($transcoding)->transcribeFile(
+			self::TEST_USER1, $service, $this->createMock(\OCP\Files\File::class), false, self::TRANSCRIPTION_MODEL,
+		);
+	}
+
+	public function testRewindUploadStreams(): void {
+		$seekable = \GuzzleHttp\Psr7\Utils::streamFor('audio');
+		$seekable->getContents();
+
+		$this->assertTrue(OpenAiAPIService::rewindUploadStreams([
+			'model' => 'whisper-1',
+			'file' => ['name' => 'file', 'contents' => $seekable, 'filename' => 'file.mp3'],
+		]));
+		$this->assertSame(0, $seekable->tell());
+
+		$this->assertFalse(OpenAiAPIService::rewindUploadStreams([
+			'file' => ['name' => 'file', 'contents' => new \GuzzleHttp\Psr7\NoSeekStream(\GuzzleHttp\Psr7\Utils::streamFor('audio'))],
+		]));
 	}
 
 	public function testProvidersOfDifferentServicesHaveDifferentIds(): void {

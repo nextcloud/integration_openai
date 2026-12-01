@@ -24,16 +24,14 @@ use RuntimeException;
  *
  * Files are converted with ffmpeg to compact mono MP3, which keeps everything
  * speech recognition needs, and split into chunks of a length the service
- * accepts. When ffmpeg is not installed, or cannot
- * convert a file within the upload limit, the file is sent as it is.
+ * accepts. When ffmpeg is not installed, or cannot convert a file, the file is
+ * sent as it is.
  */
 class AudioTranscodingService {
-	/** Upload limit of the OpenAI transcription API */
-	public const MAX_UPLOAD_SIZE_BYTES = 25 * 1000 * 1000;
 	/** Constant bitrate of the converted audio, in bits per second */
 	public const MP3_BITRATE = 48_000;
-	/** Largest file sent unconverted when ffmpeg is missing, as it is held in memory for the upload */
-	public const MAX_UNCONVERTED_SIZE_BYTES = 200 * 1000 * 1000;
+	/** Enough to detect the audio format from the magic bytes */
+	private const AUDIO_HEADER_BYTES = 16;
 	private const CHUNK_LIST_NAME = 'chunks.csv';
 	private const FFMPEG_TIMEOUT_SECONDS = 15 * 60;
 	private const MAX_LOGGED_STDERR_BYTES = 4096;
@@ -48,11 +46,13 @@ class AudioTranscodingService {
 	}
 
 	/**
-	 * Yields the audio to upload, one chunk of at most $chunkSeconds at a time.
-	 * Offsets are the start of each chunk within the source file, in seconds.
+	 * Yields the audio to upload, one chunk of at most $chunkSeconds at a time,
+	 * as a stream that stays open until the next chunk is requested. Offsets are
+	 * the start of each chunk within the source file, in seconds.
 	 *
-	 * @return Generator<int, array{content: string, extension: string, offset: float}>
-	 * @throws UserFacingProcessingException if the file is not audio or video, or cannot be converted
+	 * @return Generator<int, array{stream: resource, size: int, extension: string, offset: float}>
+	 * @throws UserFacingProcessingException if the file is not audio or video
+	 * @throws RuntimeException if the file cannot be opened
 	 * @throws \OCP\Files\NotPermittedException|\OCP\Lock\LockedException|\OCP\Files\GenericFileException if the file cannot be read
 	 */
 	public function prepareForTranscription(File $file, int $chunkSeconds): Generator {
@@ -66,22 +66,9 @@ class AudioTranscodingService {
 			);
 		}
 
-		$withinLimit = $file->getSize() <= self::MAX_UPLOAD_SIZE_BYTES;
 		$ffmpeg = $this->findFfmpeg();
 		if ($ffmpeg === null) {
-			if ($file->getSize() > self::MAX_UNCONVERTED_SIZE_BYTES) {
-				$this->logger->warning('ffmpeg was not found on the server, ' . $file->getPath() . ' is too large to be transcribed unconverted');
-				throw new UserFacingProcessingException(
-					'ffmpeg not found',
-					0,
-					null,
-					$this->l10n->t('Files over 200 MB can only be transcribed if ffmpeg is installed on the server. Contact your system administrator.'),
-				);
-			}
-			if (!$withinLimit) {
-				$this->logger->warning('ffmpeg was not found on the server, sending ' . $file->getPath() . ' unconverted although it exceeds the upload limit of most services');
-			}
-			yield $this->unconverted($file);
+			yield from $this->unconverted($file);
 			return;
 		}
 
@@ -89,12 +76,9 @@ class AudioTranscodingService {
 		try {
 			// runs ffmpeg, so that a failed conversion can still fall back to the original file
 			$chunks->current();
-		} catch (UserFacingProcessingException|RuntimeException $e) {
-			if (!$withinLimit) {
-				throw $e;
-			}
+		} catch (RuntimeException $e) {
 			$this->logger->info('Sending ' . $file->getPath() . ' unconverted because it could not be converted');
-			yield $this->unconverted($file);
+			yield from $this->unconverted($file);
 			return;
 		}
 		yield from $chunks;
@@ -103,14 +87,42 @@ class AudioTranscodingService {
 	/**
 	 * The file as it is, with its audio format detected from the magic bytes, or else from the file name
 	 *
-	 * @return array{content: string, extension: string, offset: float}
+	 * @return Generator<int, array{stream: resource, size: int, extension: string, offset: float}>
 	 */
-	private function unconverted(File $file): array {
-		$content = $file->getContent();
-		$extension = FileFormatDetector::getAudioExtension($content)
+	private function unconverted(File $file): Generator {
+		$extension = FileFormatDetector::getAudioExtension($this->readHeader($file))
 			?: strtolower(pathinfo($file->getName(), PATHINFO_EXTENSION))
 			?: 'mp3';
-		return ['content' => $content, 'extension' => $extension, 'offset' => 0.0];
+		$stream = $this->open($file);
+		try {
+			yield ['stream' => $stream, 'size' => (int)$file->getSize(), 'extension' => $extension, 'offset' => 0.0];
+		} finally {
+			// the HTTP client may already have closed it
+			/** @psalm-suppress RedundantCondition */
+			if (is_resource($stream)) {
+				fclose($stream);
+			}
+		}
+	}
+
+	private function readHeader(File $file): string {
+		$stream = $this->open($file);
+		try {
+			return (string)fread($stream, self::AUDIO_HEADER_BYTES);
+		} finally {
+			fclose($stream);
+		}
+	}
+
+	/**
+	 * @return resource
+	 */
+	private function open(File $file) {
+		$stream = $file->fopen('r');
+		if ($stream === false) {
+			throw new RuntimeException('Could not open ' . $file->getPath());
+		}
+		return $stream;
 	}
 
 	/**
@@ -142,7 +154,7 @@ class AudioTranscodingService {
 	}
 
 	/**
-	 * @return Generator<int, array{content: string, extension: string, offset: float}>
+	 * @return Generator<int, array{stream: resource, size: int, extension: string, offset: float}>
 	 */
 	private function transcodeToMp3Chunks(File $file, string $ffmpeg, int $chunkSeconds): Generator {
 		$inputPath = $this->tempManager->getTemporaryFile();
@@ -161,11 +173,24 @@ class AudioTranscodingService {
 				throw $this->conversionFailed('ffmpeg produced no output for ' . $file->getPath());
 			}
 			foreach ($chunks as [$name, $offset]) {
-				$content = file_get_contents($outputDir . '/' . $name);
-				if ($content === false || $content === '') {
+				$path = $outputDir . '/' . $name;
+				$size = is_file($path) ? filesize($path) : false;
+				if ($size === false || $size === 0) {
 					throw $this->conversionFailed('ffmpeg produced an empty chunk for ' . $file->getPath());
 				}
-				yield ['content' => $content, 'extension' => 'mp3', 'offset' => $offset];
+				$stream = fopen($path, 'r');
+				if ($stream === false) {
+					throw new RuntimeException('Could not open the transcoded chunk ' . $path);
+				}
+				try {
+					yield ['stream' => $stream, 'size' => $size, 'extension' => 'mp3', 'offset' => $offset];
+				} finally {
+					// the HTTP client may already have closed it
+					/** @psalm-suppress RedundantCondition */
+					if (is_resource($stream)) {
+						fclose($stream);
+					}
+				}
 			}
 		} finally {
 			if ($inputPath !== false && is_file($inputPath)) {
@@ -213,10 +238,7 @@ class AudioTranscodingService {
 	}
 
 	private function copyToLocalFile(File $file, string $path): void {
-		$source = $file->fopen('r');
-		if ($source === false) {
-			throw new RuntimeException('Could not open ' . $file->getPath());
-		}
+		$source = $this->open($file);
 		$target = fopen($path, 'w');
 		if ($target === false) {
 			fclose($source);
@@ -273,13 +295,8 @@ class AudioTranscodingService {
 		}
 	}
 
-	private function conversionFailed(string $reason): UserFacingProcessingException {
+	private function conversionFailed(string $reason): RuntimeException {
 		$this->logger->warning('Audio transcoding failed: ' . $reason);
-		return new UserFacingProcessingException(
-			$reason,
-			0,
-			null,
-			$this->l10n->t('Could not extract the audio from the input file.'),
-		);
+		return new RuntimeException($reason);
 	}
 }

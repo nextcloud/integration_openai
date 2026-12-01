@@ -63,6 +63,9 @@ class ServiceConfig implements JsonSerializable {
 	/** Properties that are stored encrypted and never sent to the frontend */
 	public const SECRET_PROPERTIES = ['api_key', 'basic_password'];
 
+	/** Transcription upload limit that OpenAI documents */
+	private const OPENAI_TRANSCRIPTION_UPLOAD_BYTES = 25 * 1000 * 1000;
+
 	/**
 	 * @param array<int, int> $quotas
 	 * @param list<string> $ttsVoices
@@ -296,9 +299,9 @@ class ServiceConfig implements JsonSerializable {
 	 */
 	public function getTranscriptionChunkSeconds(): int {
 		if ($this->isUsingOpenAi() || $this->isUsingEdenAi()) {
-			// OpenAI documents only a 25 MB upload limit. Eden AI accepts 100 MB,
+			// OpenAI documents only an upload size limit. Eden AI accepts 100 MB,
 			// but some of the providers it forwards to reject more than 25 MB.
-			return AudioTranscodingService::chunkSecondsFittingInto(AudioTranscodingService::MAX_UPLOAD_SIZE_BYTES);
+			return AudioTranscodingService::chunkSecondsFittingInto(self::OPENAI_TRANSCRIPTION_UPLOAD_BYTES);
 		}
 		if ($this->isUsingMistral()) {
 			// Mistral rejects audio over 60 minutes
