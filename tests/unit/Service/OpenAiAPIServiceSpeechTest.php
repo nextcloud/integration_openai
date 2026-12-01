@@ -12,7 +12,6 @@ namespace OCA\OpenAi\Tests\Unit\Service;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCP\IL10N;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -103,7 +102,9 @@ class OpenAiAPIServiceSpeechTest extends TestCase {
 		$service->requestSpeechCreation('user', $config, 'hello', 'model', 'voice', 1);
 	}
 
-	#[DataProvider('invalidAudioDataProvider')]
+	/**
+	 * @dataProvider invalidAudioDataProvider
+	 */
 	public function testInvalidAudioDataIsRejectedAndNotCounted(string $audioData): void {
 		$captured = null;
 		$service = $this->getService(['audio_data' => $audioData], $captured);
