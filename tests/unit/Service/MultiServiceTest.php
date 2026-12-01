@@ -14,6 +14,7 @@ namespace OCA\OpenAi\Tests\Unit\Service;
 
 use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Db\QuotaUsageMapper;
+use OCA\OpenAi\Service\AudioTranscodingService;
 use OCA\OpenAi\Service\ContentChunkParserService;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\OpenAiFileService;
@@ -62,6 +63,7 @@ class MultiServiceTest extends TestCase {
 	 * @var MockObject|IClient
 	 */
 	private $iClient;
+	private IClientService&MockObject $clientService;
 	/**
 	 * The services created by a test, removed again in tearDown().
 	 *
@@ -87,11 +89,15 @@ class MultiServiceTest extends TestCase {
 		$this->servicesService = \OCP\Server::get(ServicesService::class);
 
 		// We'll hijack the client service and subsequently iClient to return a mock response from the OpenAI API
-		$clientService = $this->createMock(IClientService::class);
+		$this->clientService = $this->createMock(IClientService::class);
 		$this->iClient = $this->createMock(IClient::class);
-		$clientService->method('newClient')->willReturn($this->iClient);
+		$this->clientService->method('newClient')->willReturn($this->iClient);
 
-		$this->openAiApiService = new OpenAiAPIService(
+		$this->openAiApiService = $this->createApiService(\OCP\Server::get(AudioTranscodingService::class));
+	}
+
+	private function createApiService(AudioTranscodingService $audioTranscodingService): OpenAiAPIService {
+		return new OpenAiAPIService(
 			\OCP\Server::get(\Psr\Log\LoggerInterface::class),
 			$this->createMock(\OCP\IL10N::class),
 			\OCP\Server::get(IAppConfig::class),
@@ -112,8 +118,8 @@ class MultiServiceTest extends TestCase {
 			$this->createMock(\OCP\Notification\IManager::class),
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
-			\OCP\Server::get(\OCA\OpenAi\Service\AudioTranscodingService::class),
-			$clientService,
+			$audioTranscodingService,
+			$this->clientService,
 			true
 		);
 	}
@@ -470,6 +476,84 @@ class MultiServiceTest extends TestCase {
 		$this->iClient->expects($this->once())->method('post')->with($url, $options)->willReturn($iResponse);
 
 		$audioToTextProvider->process(self::TEST_USER1, ['input' => $file], fn () => null);
+	}
+
+	public static function chunkedTranscriptionProvider(): array {
+		return [
+			'text' => [
+				'verbose_json',
+				['application/json', '{"text": " First part."}'],
+				['application/json', '{"text": " Second part."}'],
+				'First part. Second part.',
+			],
+			'srt' => [
+				'srt',
+				['text/plain', "1\n00:00:01,000 --> 00:00:02,500\nFirst part.\n"],
+				['text/plain', "1\n00:00:00,500 --> 00:00:03,000\nSecond part.\n"],
+				"1\n00:00:01,000 --> 00:00:02,500\nFirst part.\n\n2\n00:20:00,524 --> 00:20:03,024\nSecond part.\n\n",
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider chunkedTranscriptionProvider
+	 * @param array{string, string} $firstResponse content type and body
+	 * @param array{string, string} $secondResponse content type and body
+	 */
+	public function testChunkedTranscriptionIsMerged(string $format, array $firstResponse, array $secondResponse, string $expected): void {
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+		]);
+		$transcoding = $this->createMock(AudioTranscodingService::class);
+		$transcoding->method('prepareForTranscription')->willReturnCallback(static function () {
+			yield ['content' => 'chunk 1', 'extension' => 'mp3', 'offset' => 0.0];
+			yield ['content' => 'chunk 2', 'extension' => 'mp3', 'offset' => 1200.024];
+		});
+		$responses = array_map(function (array $response) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$iResponse->method('getHeader')->with('Content-Type')->willReturn($response[0]);
+			$iResponse->method('getBody')->willReturn($response[1]);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			return $iResponse;
+		}, [$firstResponse, $secondResponse]);
+		$this->iClient->expects($this->exactly(2))->method('post')->willReturnOnConsecutiveCalls(...$responses);
+
+		$result = $this->createApiService($transcoding)->transcribeFile(
+			self::TEST_USER1, $service, $this->createMock(\OCP\Files\File::class), false, self::TRANSCRIPTION_MODEL, 'en', $format,
+		);
+
+		$this->assertSame($expected, $result);
+	}
+
+	public function testQuotaIsCheckedBeforeEveryChunk(): void {
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+			'quotas' => [0, 0, 50, 0],
+		]);
+		\OCP\Server::get(QuotaRuleService::class)->clearCache();
+		$transcoding = $this->createMock(AudioTranscodingService::class);
+		$transcoding->method('prepareForTranscription')->willReturnCallback(static function () {
+			yield ['content' => 'chunk 1', 'extension' => 'mp3', 'offset' => 0.0];
+			yield ['content' => 'chunk 2', 'extension' => 'mp3', 'offset' => 540.0];
+		});
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn('{"text": " First part.", "segments": [{"end": 100.0}]}');
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$this->iClient->expects($this->once())->method('post')->willReturn($iResponse);
+
+		try {
+			$this->createApiService($transcoding)->transcribeFile(
+				self::TEST_USER1, $service, $this->createMock(\OCP\Files\File::class), false, self::TRANSCRIPTION_MODEL,
+			);
+			$this->fail('Expected the transcription quota to be exceeded after the first chunk');
+		} catch (\Exception $e) {
+			$this->assertSame(\OCP\AppFramework\Http::STATUS_TOO_MANY_REQUESTS, $e->getCode());
+		}
 	}
 
 	public function testProvidersOfDifferentServicesHaveDifferentIds(): void {

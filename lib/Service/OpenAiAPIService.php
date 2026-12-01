@@ -855,14 +855,29 @@ class OpenAiAPIService {
 		string $responseFormat = 'verbose_json',
 	): string {
 		$this->checkTranscriptionQuota($userId, $service);
+		$parts = [];
 		try {
-			$audio = $this->audioTranscodingService->prepareForTranscription($file);
+			foreach ($this->audioTranscodingService->prepareForTranscription($file) as $chunk) {
+				if ($parts !== []) {
+					$this->checkTranscriptionQuota($userId, $service);
+				}
+				$parts[] = [
+					'body' => $this->transcribe($userId, $service, $chunk['content'], $chunk['extension'], $translate, $model, $language, $responseFormat),
+					'offset' => $chunk['offset'],
+				];
+			}
 		} catch (NotPermittedException|LockedException|GenericFileException $e) {
 			$this->logger->warning('Could not read audio file: ' . $file->getPath() . '. Error: ' . $e->getMessage(), ['app' => Application::APP_ID]);
 			throw new Exception($this->l10n->t('Could not read audio file.'), Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 
-		return $this->transcribe($userId, $service, $audio['content'], $audio['extension'], $translate, $model, $language, $responseFormat);
+		if (count($parts) === 1) {
+			return $parts[0]['body'];
+		}
+		if (in_array($responseFormat, Application::SUPPORTED_SUBTITLE_FORMATS, true)) {
+			return SubtitleMerger::merge($parts, $responseFormat);
+		}
+		return implode(' ', array_filter(array_map(static fn (array $part) => trim($part['body']), $parts)));
 	}
 
 	/**
