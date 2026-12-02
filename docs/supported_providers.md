@@ -40,6 +40,7 @@ provider's documentation if a URL does not work.
 | [OVHcloud AI Endpoints](https://www.ovhcloud.com/en/public-cloud/ai-endpoints/) | `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1` | |
 | [Scaleway Generative APIs](https://www.scaleway.com/en/generative-apis/) | `https://api.scaleway.ai/v1` | |
 | [STACKIT AI Model Serving](https://docs.stackit.cloud/products/data-and-ai/ai-model-serving/) | `https://api.openai-compat.model-serving.eu01.onstackit.cloud/v1` | |
+| [Opper](https://docs.opper.ai/build/gateway/drop-in-sdks) | `https://api.opper.ai/v3/compat` | Gateway to 700+ models from 70+ providers, hosted in Stockholm. Not every model runs in the EU; requests can be pinned to EU-hosted regions |
 
 ## Other hosted services
 
