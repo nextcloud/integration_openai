@@ -29,27 +29,53 @@ class ChunkService {
 		// It's safer to have a lower estimate on the max number of tokens, so consider 3 bytes per token instead of 4 (to account for some multibyte characters)
 		$maxChars = $chunkSize * 3;
 
+		if ($chunkSize < 0) {
+			// A negative per-task output limit would produce non-positive split windows
+			throw new \InvalidArgumentException('Chunk size must not be negative');
+		}
+
 		if (!$chunkSize || (mb_strlen($prompt) <= $maxChars)) {
 			// Chunking is disabled or prompt is short enough to be a single chunk
 			return [$prompt];
 		}
 
-		// Try splitting by paragraph, match as many paragraphs as possible per chunk up to the maximum chunk size
-		if (preg_match_all("/.{1,{$maxChars}}\n/su", $prompt, $prompts)) {
-			return $prompts[0];
+		// Split chunk after chunk, so that every part of the input ends up in a
+		// chunk whatever characters the text ends with. Each chunk takes as much
+		// as possible up to the maximum size, cutting at the best available
+		// boundary: paragraph, then sentence, then word, or nowhere.
+		$chunks = [];
+		$remaining = $prompt;
+		while (mb_strlen($remaining) > $maxChars) {
+			$splitLength = self::findSplitLength(mb_substr($remaining, 0, $maxChars));
+			$chunks[] = mb_substr($remaining, 0, $splitLength);
+			$remaining = mb_substr($remaining, $splitLength);
+		}
+		$chunks[] = $remaining;
+		return $chunks;
+	}
+
+	/**
+	 * The number of leading characters of the window to take as one chunk: up
+	 * to the last newline it contains, or the last sentence end, or the last
+	 * non-word character, or the whole window when there is no boundary.
+	 */
+	private static function findSplitLength(string $window): int {
+		$newlinePosition = mb_strrpos($window, "\n");
+		if ($newlinePosition !== false) {
+			return $newlinePosition + 1;
 		}
 
-		// Try splitting by sentence
-		if (preg_match_all("/.{1,{$maxChars}}[!\.\?\n]/su", $prompt, $prompts)) {
-			return $prompts[0];
+		$sentenceEndLength = null;
+		$nonWordLength = null;
+		for ($i = mb_strlen($window) - 1; $i >= 0 && ($sentenceEndLength === null || $nonWordLength === null); $i--) {
+			$char = mb_substr($window, $i, 1);
+			if ($sentenceEndLength === null && in_array($char, ['!', '.', '?'], true)) {
+				$sentenceEndLength = $i + 1;
+			} elseif ($nonWordLength === null && preg_match('/\W/u', $char) === 1) {
+				$nonWordLength = $i + 1;
+			}
 		}
 
-		// Try splitting by word
-		if (preg_match_all("/.{1,{$maxChars}}\W/su", $prompt, $prompts)) {
-			return $prompts[0];
-		}
-
-		// Split by number of characters in maximum chunk size
-		return mb_str_split($prompt, $maxChars);
+		return $sentenceEndLength ?? $nonWordLength ?? mb_strlen($window);
 	}
 }
