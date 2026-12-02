@@ -38,6 +38,12 @@ class AudioTranscodingService {
 	private const FFMPEG_TIMEOUT_SECONDS = 15 * 60;
 	private const FFMPEG_MISSING_WARNING_INTERVAL_SECONDS = 24 * 60 * 60;
 	private const MAX_LOGGED_STDERR_BYTES = 4096;
+	/**
+	 * Chunks are cut at MP3 frame boundaries, so audio slightly longer than a
+	 * multiple of the chunk length ends in a chunk of a few milliseconds, which
+	 * services reject as too short
+	 */
+	private const MIN_LAST_CHUNK_SECONDS = 1.0;
 
 	public function __construct(
 		private IBinaryFinder $binaryFinder,
@@ -177,6 +183,10 @@ class AudioTranscodingService {
 			if ($chunks === []) {
 				throw $this->conversionFailed('ffmpeg produced no output for ' . $file->getPath());
 			}
+			[, $lastStart, $lastEnd] = $chunks[count($chunks) - 1];
+			if (count($chunks) > 1 && $lastEnd - $lastStart < self::MIN_LAST_CHUNK_SECONDS) {
+				array_pop($chunks);
+			}
 			// all chunks are checked before the first is uploaded, so that a broken
 			// conversion can still fall back to the original file
 			$checkedChunks = [];
@@ -217,7 +227,7 @@ class AudioTranscodingService {
 	}
 
 	/**
-	 * @return list<array{string, float}> chunk file names and their start times in seconds
+	 * @return list<array{string, float, float}> chunk file names with their start and end times in seconds
 	 */
 	private function readChunkList(string $path): array {
 		if (!is_file($path)) {
@@ -230,8 +240,8 @@ class AudioTranscodingService {
 		$chunks = [];
 		try {
 			while (($row = fgetcsv($handle, escape: '')) !== false) {
-				if (isset($row[0], $row[1]) && $row[0] !== '') {
-					$chunks[] = [basename($row[0]), (float)$row[1]];
+				if (isset($row[0], $row[1], $row[2]) && $row[0] !== '') {
+					$chunks[] = [basename($row[0]), (float)$row[1], (float)$row[2]];
 				}
 			}
 		} finally {

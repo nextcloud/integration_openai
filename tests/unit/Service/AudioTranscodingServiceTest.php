@@ -267,6 +267,33 @@ class AudioTranscodingServiceTest extends TestCase {
 		}
 	}
 
+	public function testTooShortLastChunkIsDropped(): void {
+		$service = $this->createServiceWithFakeFfmpeg(
+			'printf "chunk000.mp3,0.000000,10.008000\nchunk001.mp3,10.008000,20.016000\nchunk002.mp3,20.016000,20.079750\n" > "$dir/chunks.csv"; '
+			. 'printf first > "$dir/chunk000.mp3"; printf second > "$dir/chunk001.mp3"; printf tail > "$dir/chunk002.mp3"',
+		);
+
+		$chunks = $this->prepare($this->createFile('video/mp4', 'mp4 bytes', 'clip.mp4'), $service, 10);
+
+		$this->assertSame([
+			['content' => 'first', 'extension' => 'mp3', 'offset' => 0.0],
+			['content' => 'second', 'extension' => 'mp3', 'offset' => 10.008],
+		], $chunks);
+		foreach ($this->tempFolders as $folder) {
+			$this->assertDirectoryDoesNotExist($folder);
+		}
+	}
+
+	public function testShortAudioInASingleChunkIsKept(): void {
+		$service = $this->createServiceWithFakeFfmpeg(
+			'printf "chunk000.mp3,0.000000,0.500000\n" > "$dir/chunks.csv"; printf short > "$dir/chunk000.mp3"',
+		);
+
+		$chunks = $this->prepare($this->createFile('audio/mpeg', 'mp3 bytes', 'short.mp3'), $service);
+
+		$this->assertSame([['content' => 'short', 'extension' => 'mp3', 'offset' => 0.0]], $chunks);
+	}
+
 	public static function failedConversionProvider(): array {
 		return [
 			'ffmpeg fails' => ['echo boom >&2; exit 1', 'exit code 1: boom'],
@@ -409,6 +436,25 @@ class AudioTranscodingServiceTest extends TestCase {
 		foreach ($this->tempFolders as $folder) {
 			$this->assertDirectoryDoesNotExist($folder);
 		}
+	}
+
+	public function testAudioOfAnExactMultipleOfTheChunkLengthHasNoTinyLastChunk(): void {
+		$ffmpeg = $this->findFfmpegOrSkip();
+		$base = tempnam(sys_get_temp_dir(), 'oc_openai_test');
+		$path = $base . '.wav';
+		array_push($this->tempFiles, $base, $path);
+		exec(implode(' ', array_map('escapeshellarg', [
+			$ffmpeg, '-nostdin', '-loglevel', 'error', '-y',
+			'-f', 'lavfi', '-i', 'sine=duration=20:sample_rate=8000',
+			'-c:a', 'pcm_u8', $path,
+		])), $output, $exitCode);
+		if ($exitCode !== 0) {
+			$this->markTestSkipped('Could not generate test audio with ffmpeg');
+		}
+
+		$chunks = $this->prepare($this->createFile('audio/wav', (string)file_get_contents($path), 'exact.wav'), null, 10);
+
+		$this->assertCount(2, $chunks);
 	}
 
 	public function testSmallVideoWithoutAudioIsSentUnconverted(): void {
