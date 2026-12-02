@@ -1667,6 +1667,10 @@ TEXT;
 							'text' => 'Hi there!',
 						],
 						[
+							'type' => 'text',
+							'text' => 'Attached file "photo.jpg" (file ID: 42)',
+						],
+						[
 							'type' => 'image_url',
 							'image_url' => [
 								'url' => 'data:image/jpeg;base64,' . base64_encode($imageContent),
@@ -1687,10 +1691,7 @@ TEXT;
 		$iResponse->method('getStatusCode')->willReturn(200);
 		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
 
-		$this->iClient->expects($this->once())->method('post')->willReturnCallback(function ($urlArg, $optionsArg) use ($url, $options, $iResponse) {
-			$GLOBALS['__debugDiff'] = ($optionsArg['body'] ?? '') . "\n===EXPECTED===\n" . ($options['body'] ?? '');
-			return $iResponse;
-		});
+		$this->iClient->expects($this->once())->method('post')->with($url, $options)->willReturn($iResponse);
 
 		$result = $provider->process(self::TEST_USER1, [
 			'input' => $prompt,
