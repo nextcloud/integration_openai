@@ -39,7 +39,8 @@ class ServiceConfigTest extends TestCase {
 		return [
 			'OpenAI by default' => ['', 25 * 1000 * 1000],
 			'OpenAI' => ['https://api.openai.com/v1', 25 * 1000 * 1000],
-			'Eden AI' => ['https://api.edenai.run/v3', 25 * 1000 * 1000],
+			'Eden AI' => ['https://api.edenai.run/v3', 100 * 1000 * 1000],
+			'Eden AI EU' => ['https://api.eu.edenai.run/v3', 100 * 1000 * 1000],
 			'IONOS' => ['https://openai.inference.de-txl.ionos.com/v1', 15 * 1024 * 1024],
 			'Mistral' => ['https://api.mistral.ai/v1', null],
 			'other service' => ['http://localai:8080/v1', null],

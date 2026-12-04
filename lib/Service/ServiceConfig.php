@@ -65,7 +65,13 @@ class ServiceConfig implements JsonSerializable {
 
 	/** Transcription upload limit that OpenAI documents */
 	private const OPENAI_TRANSCRIPTION_UPLOAD_BYTES = 25 * 1000 * 1000;
-	/** Transcription upload limit of IONOS, which its documentation does not mention */
+	/** Transcription upload limit that Eden AI documents */
+	private const EDEN_AI_TRANSCRIPTION_UPLOAD_BYTES = 100 * 1000 * 1000;
+	/**
+	 * Transcription upload limit of IONOS, which its documentation does not
+	 * mention. IONOS rejects request bodies over 15.5 MiB; the rest is left
+	 * for the other parts of the multipart request.
+	 */
 	private const IONOS_TRANSCRIPTION_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 	/**
@@ -322,8 +328,11 @@ class ServiceConfig implements JsonSerializable {
 	 * in bytes, or null if it is not known
 	 */
 	public function getTranscriptionUploadLimitBytes(): ?int {
-		if ($this->isUsingOpenAi() || $this->isUsingEdenAi()) {
+		if ($this->isUsingOpenAi()) {
 			return self::OPENAI_TRANSCRIPTION_UPLOAD_BYTES;
+		}
+		if ($this->isUsingEdenAi()) {
+			return self::EDEN_AI_TRANSCRIPTION_UPLOAD_BYTES;
 		}
 		if ($this->isUsingIonos()) {
 			return self::IONOS_TRANSCRIPTION_UPLOAD_BYTES;

@@ -891,8 +891,8 @@ class OpenAiAPIService {
 		} catch (Exception $e) {
 			if ($parts !== []) {
 				$this->logger->warning(
-					'Transcription of ' . $file->getPath() . ' failed after ' . count($parts) . ' chunks were transcribed and counted in the quota',
-					['app' => Application::APP_ID, 'exception' => $e],
+					'Transcription of ' . $file->getPath() . ' failed after ' . count($parts) . ' chunk(s) were already transcribed and billed by the service: ' . $e->getMessage(),
+					['app' => Application::APP_ID],
 				);
 			}
 			throw $e;

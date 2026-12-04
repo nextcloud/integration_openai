@@ -700,7 +700,7 @@ class MultiServiceTest extends TestCase {
 			$this->assertStringContainsString('Invalid audio', $e->getMessage());
 		}
 		$this->assertContains(
-			'Transcription of /testuser/files/talk.mp3 failed after 1 chunks were transcribed and counted in the quota',
+			'Transcription of /testuser/files/talk.mp3 failed after 1 chunk(s) were already transcribed and billed by the service: API request error: Invalid audio',
 			$warnings,
 		);
 	}
