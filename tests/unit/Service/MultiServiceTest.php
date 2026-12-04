@@ -105,10 +105,15 @@ class MultiServiceTest extends TestCase {
 		));
 	}
 
-	private function createApiService(AudioTranscodingService $audioTranscodingService): OpenAiAPIService {
+	private function createApiService(
+		AudioTranscodingService $audioTranscodingService,
+		?\Psr\Log\LoggerInterface $logger = null,
+	): OpenAiAPIService {
+		$l10n = $this->createMock(\OCP\IL10N::class);
+		$l10n->method('t')->willReturnCallback(static fn (string $text, array $parameters = []) => vsprintf($text, $parameters));
 		return new OpenAiAPIService(
-			\OCP\Server::get(\Psr\Log\LoggerInterface::class),
-			$this->createMock(\OCP\IL10N::class),
+			$logger ?? \OCP\Server::get(\Psr\Log\LoggerInterface::class),
+			$l10n,
 			\OCP\Server::get(IAppConfig::class),
 			\OCP\Server::get(ICacheFactory::class),
 			\OCP\Server::get(QuotaUsageMapper::class),
@@ -609,6 +614,102 @@ class MultiServiceTest extends TestCase {
 
 		$this->createApiService($transcoding)->transcribeFile(
 			self::TEST_USER1, $service, $this->createMock(\OCP\Files\File::class), false, self::TRANSCRIPTION_MODEL,
+		);
+	}
+
+	public function testAudioOverTheUploadLimitIsNotSent(): void {
+		$service = $this->addService([
+			'url' => 'https://openai.inference.de-txl.ionos.com/v1',
+			'name' => 'IONOS',
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+		]);
+		$transcoding = $this->createMock(AudioTranscodingService::class);
+		$transcoding->method('prepareForTranscription')->willReturnCallback(static function () {
+			yield ['stream' => self::stream('audio'), 'size' => 15 * 1024 * 1024 + 1, 'extension' => 'mp3', 'offset' => 0.0];
+		});
+		$this->iClient->expects($this->never())->method('post');
+
+		try {
+			$this->createApiService($transcoding)->transcribeFile(
+				self::TEST_USER1, $service, $this->createMock(\OCP\Files\File::class), false, self::TRANSCRIPTION_MODEL,
+			);
+			$this->fail('Expected the audio to be refused before the upload');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			$this->assertSame('The input file is too large for IONOS. A maximum of 15 MB is allowed.', $e->getUserFacingMessage());
+		}
+	}
+
+	public function testUploadRejectedAsTooLargeHasAUserFacingMessage(): void {
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'name' => 'Transcriber',
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+		]);
+		$transcoding = $this->createMock(AudioTranscodingService::class);
+		$transcoding->method('prepareForTranscription')->willReturnCallback(static function () {
+			yield ['stream' => self::stream('audio'), 'size' => 5, 'extension' => 'mp3', 'offset' => 0.0];
+		});
+		$this->iClient->method('post')->willThrowException(self::clientException(413, 'Maximum content size limit (26214400) exceeded'));
+
+		try {
+			$this->createApiService($transcoding)->transcribeFile(
+				self::TEST_USER1, $service, $this->createMock(\OCP\Files\File::class), false, self::TRANSCRIPTION_MODEL,
+			);
+			$this->fail('Expected the upload to be rejected');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			$this->assertSame('Transcriber API error: The input is too large for the AI backend.', $e->getUserFacingMessage());
+			$this->assertStringContainsString('Maximum content size limit (26214400) exceeded', $e->getMessage());
+		}
+	}
+
+	public function testFailedChunkLogsHowManyChunksWereTranscribed(): void {
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+		]);
+		$transcoding = $this->createMock(AudioTranscodingService::class);
+		$transcoding->method('prepareForTranscription')->willReturnCallback(static function () {
+			yield ['stream' => self::stream('chunk 1'), 'size' => 7, 'extension' => 'mp3', 'offset' => 0.0];
+			yield ['stream' => self::stream('chunk 2'), 'size' => 7, 'extension' => 'mp3', 'offset' => 300.0];
+		});
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn('{"text": " First part."}');
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$this->iClient->method('post')->willReturnOnConsecutiveCalls(
+			$iResponse,
+			$this->throwException(self::clientException(400, 'Invalid audio')),
+		);
+		$file = $this->createMock(\OCP\Files\File::class);
+		$file->method('getPath')->willReturn('/testuser/files/talk.mp3');
+		$warnings = [];
+		$logger = $this->createMock(\Psr\Log\LoggerInterface::class);
+		$logger->method('warning')->willReturnCallback(static function (string $message) use (&$warnings): void {
+			$warnings[] = $message;
+		});
+
+		try {
+			$this->createApiService($transcoding, $logger)->transcribeFile(
+				self::TEST_USER1, $service, $file, false, self::TRANSCRIPTION_MODEL, 'en',
+			);
+			$this->fail('Expected the second chunk to fail');
+		} catch (\Exception $e) {
+			$this->assertStringContainsString('Invalid audio', $e->getMessage());
+		}
+		$this->assertContains(
+			'Transcription of /testuser/files/talk.mp3 failed after 1 chunks were transcribed and counted in the quota',
+			$warnings,
+		);
+	}
+
+	private static function clientException(int $status, string $message): \GuzzleHttp\Exception\ClientException {
+		return new \GuzzleHttp\Exception\ClientException(
+			'Client error',
+			new \GuzzleHttp\Psr7\Request('POST', self::TRANSCRIPTION_BASE . '/audio/transcriptions'),
+			new \GuzzleHttp\Psr7\Response($status, ['Content-Type' => 'application/json'], json_encode(['error' => ['message' => $message]])),
 		);
 	}
 

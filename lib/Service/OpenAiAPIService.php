@@ -858,9 +858,18 @@ class OpenAiAPIService {
 		string $responseFormat = 'verbose_json',
 	): string {
 		$this->checkTranscriptionQuota($userId, $service);
+		$uploadLimit = $service->getTranscriptionUploadLimitBytes();
 		$parts = [];
 		try {
 			foreach ($this->audioTranscodingService->prepareForTranscription($file, $service->getTranscriptionChunkSeconds()) as $chunk) {
+				if ($uploadLimit !== null && $chunk['size'] > $uploadLimit) {
+					throw new UserFacingProcessingException(
+						'Audio of ' . $chunk['size'] . ' bytes exceeds the upload limit of ' . $service->getDisplayName() . ' (' . $uploadLimit . ' bytes)',
+						userFacingMessage: $this->l10n->t('The input file is too large for %1$s. A maximum of %2$s MB is allowed.', [
+							$service->getDisplayName(), intdiv($uploadLimit, 1000 * 1000),
+						]),
+					);
+				}
 				if ($parts !== []) {
 					$this->checkTranscriptionQuota($userId, $service);
 				}
@@ -879,6 +888,14 @@ class OpenAiAPIService {
 		} catch (NotPermittedException|LockedException|GenericFileException $e) {
 			$this->logger->warning('Could not read audio file: ' . $file->getPath() . '. Error: ' . $e->getMessage(), ['app' => Application::APP_ID]);
 			throw new Exception($this->l10n->t('Could not read audio file.'), Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (Exception $e) {
+			if ($parts !== []) {
+				$this->logger->warning(
+					'Transcription of ' . $file->getPath() . ' failed after ' . count($parts) . ' chunks were transcribed and counted in the quota',
+					['app' => Application::APP_ID, 'exception' => $e],
+				);
+			}
+			throw $e;
 		}
 
 		if (count($parts) === 1) {
@@ -1611,6 +1628,13 @@ class OpenAiAPIService {
 					$this->l10n->t('API request error: ') . $errorMessage,
 					intval($e->getCode()),
 					userFacingMessage: $this->l10n->t('%s API error: Invalid API key or invalid Basic Authentication. Contact your system administrator.', [$service->getDisplayName()]),
+				);
+			}
+			if ($e->getResponse()->getStatusCode() === Http::STATUS_REQUEST_ENTITY_TOO_LARGE) {
+				throw new UserFacingProcessingException(
+					$this->l10n->t('API request error: ') . $errorMessage,
+					intval($e->getCode()),
+					userFacingMessage: $this->l10n->t('%s API error: The input is too large for the AI backend.', [$service->getDisplayName()]),
 				);
 			}
 			if ($e->getResponse()->getStatusCode() >= 500) {

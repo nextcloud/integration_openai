@@ -65,6 +65,8 @@ class ServiceConfig implements JsonSerializable {
 
 	/** Transcription upload limit that OpenAI documents */
 	private const OPENAI_TRANSCRIPTION_UPLOAD_BYTES = 25 * 1000 * 1000;
+	/** Transcription upload limit of IONOS, which its documentation does not mention */
+	private const IONOS_TRANSCRIPTION_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 	/**
 	 * @param array<int, int> $quotas
@@ -313,6 +315,20 @@ class ServiceConfig implements JsonSerializable {
 		}
 		// also for OpenRouter, whose upstream providers time out after 60 seconds per request
 		return 5 * 60;
+	}
+
+	/**
+	 * Largest audio upload the service accepts in one transcription request,
+	 * in bytes, or null if it is not known
+	 */
+	public function getTranscriptionUploadLimitBytes(): ?int {
+		if ($this->isUsingOpenAi() || $this->isUsingEdenAi()) {
+			return self::OPENAI_TRANSCRIPTION_UPLOAD_BYTES;
+		}
+		if ($this->isUsingIonos()) {
+			return self::IONOS_TRANSCRIPTION_UPLOAD_BYTES;
+		}
+		return null;
 	}
 
 	/**
