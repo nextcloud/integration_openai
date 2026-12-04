@@ -63,6 +63,17 @@ class ServiceConfig implements JsonSerializable {
 	/** Properties that are stored encrypted and never sent to the frontend */
 	public const SECRET_PROPERTIES = ['api_key', 'basic_password'];
 
+	/** Transcription upload limit that OpenAI documents */
+	private const OPENAI_TRANSCRIPTION_UPLOAD_BYTES = 25 * 1000 * 1000;
+	/** Transcription upload limit that Eden AI documents */
+	private const EDEN_AI_TRANSCRIPTION_UPLOAD_BYTES = 100 * 1000 * 1000;
+	/**
+	 * Transcription upload limit of IONOS, which its documentation does not
+	 * mention. IONOS rejects request bodies over 15.5 MiB; the rest is left
+	 * for the other parts of the multipart request.
+	 */
+	private const IONOS_TRANSCRIPTION_UPLOAD_BYTES = 15 * 1024 * 1024;
+
 	/**
 	 * @param array<int, int> $quotas
 	 * @param list<string> $ttsVoices
@@ -287,6 +298,46 @@ class ServiceConfig implements JsonSerializable {
 
 	public function isUsingIonos(): bool {
 		return str_starts_with(strtolower($this->url), 'https://openai.inference.de-txl.ionos.com');
+	}
+
+	/**
+	 * Longest audio sent in one transcription request, in seconds. Longer audio
+	 * is cut into chunks of this length, which have to stay below the size and
+	 * duration limits of the service.
+	 */
+	public function getTranscriptionChunkSeconds(): int {
+		if ($this->isUsingOpenAi() || $this->isUsingEdenAi()) {
+			// OpenAI documents only an upload size limit. Eden AI accepts 100 MB,
+			// but some of the providers it forwards to reject more than 25 MB.
+			return AudioTranscodingService::chunkSecondsFittingInto(self::OPENAI_TRANSCRIPTION_UPLOAD_BYTES);
+		}
+		if ($this->isUsingMistral()) {
+			// Mistral rejects audio over 60 minutes
+			return 55 * 60;
+		}
+		if ($this->isUsingIonos()) {
+			// IONOS rejects audio over 10 minutes
+			return 9 * 60;
+		}
+		// also for OpenRouter, whose upstream providers time out after 60 seconds per request
+		return 5 * 60;
+	}
+
+	/**
+	 * Largest audio upload the service accepts in one transcription request,
+	 * in bytes, or null if it is not known
+	 */
+	public function getTranscriptionUploadLimitBytes(): ?int {
+		if ($this->isUsingOpenAi()) {
+			return self::OPENAI_TRANSCRIPTION_UPLOAD_BYTES;
+		}
+		if ($this->isUsingEdenAi()) {
+			return self::EDEN_AI_TRANSCRIPTION_UPLOAD_BYTES;
+		}
+		if ($this->isUsingIonos()) {
+			return self::IONOS_TRANSCRIPTION_UPLOAD_BYTES;
+		}
+		return null;
 	}
 
 	/**

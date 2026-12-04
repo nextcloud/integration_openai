@@ -122,6 +122,16 @@ class OpenAiProviderTest extends TestCase {
 
 		$this->rootFolder = $this->createMock(\OCP\Files\IRootFolder::class);
 
+		// without ffmpeg, so that the audio is uploaded as it is whatever the test machine has installed
+		$binaryFinder = $this->createMock(\OCP\IBinaryFinder::class);
+		$binaryFinder->method('findBinaryPath')->willReturn(false);
+		$config = $this->createMock(\OCP\IConfig::class);
+		$config->method('getSystemValueString')->willReturn('');
+		$audioTranscodingService = new \OCA\OpenAi\Service\AudioTranscodingService(
+			$binaryFinder, $config, \OCP\Server::get(\OCP\ITempManager::class),
+			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
+			$this->createMock(\OCP\IAppConfig::class),
+		);
 		$this->openAiApiService = new OpenAiAPIService(
 			\OCP\Server::get(\Psr\Log\LoggerInterface::class),
 			$this->createMock(\OCP\IL10N::class),
@@ -140,6 +150,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->createMock(\OCP\Notification\IManager::class),
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
+			$audioTranscodingService,
 			$clientService,
 			true,
 		);
@@ -1031,7 +1042,16 @@ class OpenAiProviderTest extends TestCase {
 
 		$file = $this->createMock(\OCP\Files\File::class);
 		$file->method('isReadable')->willReturn(true);
+		$file->method('getMimeType')->willReturn('audio/mpeg');
+		$file->method('getSize')->willReturn(strlen($inputSpeech));
+		$file->method('getName')->willReturn('speech.mp3');
 		$file->method('getContent')->willReturn($inputSpeech);
+		$file->method('fopen')->willReturnCallback(static function () use ($inputSpeech) {
+			$stream = fopen('php://memory', 'r+');
+			fwrite($stream, $inputSpeech);
+			rewind($stream);
+			return $stream;
+		});
 
 		$transcribedText = 'Hello world';
 		$translatedText = 'Bonjour le monde';
