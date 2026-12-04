@@ -8,26 +8,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
-## [6.0.0] - unreleased
+## [6.0.0] - 2026-12-03
 
 ### Breaking changes
 
-- Providers are now registered per selected model instead of once per task type, so their IDs and names changed. Existing per-task-type provider preferences in the AI admin settings have to be set again.
-- The single service configuration was replaced by a list of connected services. The existing configuration, including the per-modality URL overrides, is migrated to services automatically.
-- The optional `model` input was removed from the providers: a provider always uses the model it was registered for.
-- The deprecated `ITranslationProvider` implementation was removed. The TextToTextTranslate providers cover translation.
+- Providers are now registered per service and selected model instead of once per task type, so their IDs and names changed. The provider preferences chosen in the AI admin settings are migrated to the new IDs automatically @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
+- The single service configuration was replaced by a list of connected services. The existing configuration, including the per-modality URL overrides, is migrated to services automatically @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
+- The optional `model` input was removed from the providers: a provider always uses the model it was registered for @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
+- The deprecated `ITranslationProvider` implementation was removed. The TextToTextTranslate providers cover translation @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
 
 ### Added
 
-- Connect any number of OpenAI-compatible services, each with its own URL, credentials, request behaviour and quotas
-- Select per service and per modality which models are exposed, including models the service does not list
-- Users can provide their own credentials for each connected service, which lifts that service's quotas
+- Connect any number of OpenAI-compatible services, each with its own URL, credentials, request behaviour and quotas @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
+- Select per service and per modality which models are exposed, including models the service does not list @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
+- Users can provide their own credentials for each connected service, which lifts that service's quotas @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
+- Support Nextcloud 36
+- Add image editing support (OpenAI, OpenRouter, IONOS and LocalAI) @lukasdotcom [#423](https://github.com/nextcloud/integration_openai/pull/423)
+- Support RTF documents, and convert PDF documents to text when the model does not accept them natively @lukasdotcom [#428](https://github.com/nextcloud/integration_openai/pull/428)
+- Transcribe audio files to text when the model does not accept audio natively @lukasdotcom [#420](https://github.com/nextcloud/integration_openai/pull/420)
+- Configurable system prompts for summaries and translations (admin-only) @astkwcz [#437](https://github.com/nextcloud/integration_openai/pull/437)
+- Expose the file IDs of attached files to the model in chat with tools, so it can use them in tool calls @marcelklehr [#464](https://github.com/nextcloud/integration_openai/pull/464)
 
 ### Changed
 
-- Quota amounts, quota rules and usage are tracked per service. Existing quota rules applied to every service, so each of them is copied to every connected service on upgrade
-- The measured processing time behind the expected runtime of a provider is now recorded per service
-- Model lists are fetched when the admin asks for them instead of being cached, so the daily model refresh job is gone
+- Quota amounts, quota rules and usage are tracked per service. Existing quota rules applied to every service, so each of them is copied to every connected service on upgrade @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
+- The measured processing time behind the expected runtime of a provider is now recorded per service @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
+- Model lists are fetched when the admin asks for them instead of being cached, so the daily model refresh job is gone @marcelklehr [#431](https://github.com/nextcloud/integration_openai/pull/431)
+- Generate a unique prompt for each image in the enhanced image provider, so generated images are more varied @lukasdotcom [#422](https://github.com/nextcloud/integration_openai/pull/422)
+- Use the max tokens parameter in every provider @lukasdotcom [#435](https://github.com/nextcloud/integration_openai/pull/435)
+- Give generated output files the proper file extension @julien-nc [#450](https://github.com/nextcloud/integration_openai/pull/450) [#451](https://github.com/nextcloud/integration_openai/pull/451)
+- Add a dedicated documentation page for the OpenAI providers @kyteinsky [#449](https://github.com/nextcloud/integration_openai/pull/449)
+- Remove the outdated special endpoint section from the README @edward-ly [#442](https://github.com/nextcloud/integration_openai/pull/442)
+
+### Fixed
+
+- Fix PDF attachments with Mistral @lukasdotcom [#424](https://github.com/nextcloud/integration_openai/pull/424)
+- Fix an empty tool list causing errors with some backends @lukasdotcom [#429](https://github.com/nextcloud/integration_openai/pull/429)
+- Cap the quota period length to 10 years @lukasdotcom [#432](https://github.com/nextcloud/integration_openai/pull/432)
+- Fetch the audio model catalogues for Eden AI services @MVS-source [#438](https://github.com/nextcloud/integration_openai/pull/438)
+- Stop parsing streamed responses at the `[DONE]` marker @mikemikimike [#447](https://github.com/nextcloud/integration_openai/pull/447)
+- Handle array content in streamed chat responses @dtump [#458](https://github.com/nextcloud/integration_openai/pull/458)
+- Keep the tool call name when later streamed chunks send an empty name @Guezli [#465](https://github.com/nextcloud/integration_openai/pull/465)
+- Accept plain text entries in the chat message history instead of rejecting the request @julien-nc [#467](https://github.com/nextcloud/integration_openai/pull/467)
+- Add translator context for the image size error @rakekniven [#469](https://github.com/nextcloud/integration_openai/pull/469)
 
 ## [5.0.0] - 2026-07-27
 
