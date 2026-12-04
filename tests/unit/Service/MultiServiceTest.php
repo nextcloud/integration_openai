@@ -513,6 +513,22 @@ class MultiServiceTest extends TestCase {
 		$this->assertGreaterThan(15, $checked, 'the factory should have built a provider per task type');
 	}
 
+	public function testMistralServiceIsRecognisedOnAllEndpoints(): void {
+		foreach (['api.mistral.ai', 'api.eu.mistral.ai', 'api.us.mistral.ai'] as $host) {
+			$service = $this->addService(['url' => 'https://' . $host . '/v1']);
+			$this->assertTrue($service->isUsingMistral());
+		}
+
+		$mixedCase = $this->addService(['url' => 'HTTPS://API.MISTRAL.AI/v1']);
+		$this->assertTrue($mixedCase->isUsingMistral());
+
+		$lookalike = $this->addService(['url' => 'https://api.mistral.ai.example.test/v1']);
+		$this->assertFalse($lookalike->isUsingMistral());
+
+		$other = $this->addService(['url' => self::IMAGE_BASE]);
+		$this->assertFalse($other->isUsingMistral());
+	}
+
 	public function testEdenAiServiceIsRecognisedOnBothEndpoints(): void {
 		$global = $this->addService(['url' => 'https://api.edenai.run/v3']);
 		$this->assertTrue($global->isUsingEdenAi());

@@ -282,7 +282,12 @@ class ServiceConfig implements JsonSerializable {
 	}
 
 	public function isUsingMistral(): bool {
-		return str_starts_with(strtolower($this->url), 'https://api.mistral.ai');
+		$host = parse_url($this->url, PHP_URL_HOST);
+		return is_string($host) && in_array(strtolower($host), [
+			'api.mistral.ai',
+			'api.eu.mistral.ai',
+			'api.us.mistral.ai',
+		], true);
 	}
 
 	public function isUsingIonos(): bool {

@@ -1296,7 +1296,9 @@ class OpenAiAPIService {
 			$params['model'] = $modelParam;
 		}
 		$params['response_format'] = 'mp3';
-		$params['speed'] = $speed;
+		if (!$service->isUsingMistral()) {
+			$params['speed'] = $speed;
+		}
 
 		$apiResponse = $this->request($userId, $service, 'audio/speech', $params, 'POST');
 
@@ -1305,6 +1307,13 @@ class OpenAiAPIService {
 			$this->createQuotaUsage($userId ?? '', Application::QUOTA_TYPE_SPEECH, $charCount, $service);
 		} catch (DBException $e) {
 			$this->logger->warning('Could not create quota usage for user: ' . $userId . ' and quota type: ' . Application::QUOTA_TYPE_SPEECH . '. Error: ' . $e->getMessage());
+		}
+
+		if (isset($apiResponse['audio_data']) && is_string($apiResponse['audio_data'])) {
+			$decodedAudio = base64_decode($apiResponse['audio_data'], true);
+			if ($decodedAudio !== false && $decodedAudio !== '') {
+				return ['body' => $decodedAudio, 'content-type' => 'audio/mpeg'];
+			}
 		}
 		return $apiResponse;
 	}
