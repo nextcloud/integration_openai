@@ -5,6 +5,7 @@ OC.L10N.register(
     "Audio transcription" : "Audiotranscriptie",
     "Unknown" : "Onbekend",
     "seconds" : "seconden",
+    "Unknown audio transcription error" : "Onbekende fout bij audiotranscriptie",
     "Bad HTTP method" : "Foute HTTP methode",
     "Bad credentials" : "Foute inloggegevens",
     "Name" : "Naam",

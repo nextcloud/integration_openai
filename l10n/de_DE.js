@@ -24,6 +24,7 @@ OC.L10N.register(
     "Too many files. Max is 500" : "Zu viele Dateien. Maximum ist 500",
     "Could not read audio file." : "Audio-Datei konnte nicht gelesen werden.",
     "Unknown audio subtitling error" : "Unbekannter Fehler bei der Audio-Untertitelung",
+    "Unknown audio transcription error" : "Unbekannter Fehler bei der Audiotranskription",
     "Unknown image generation error" : "Unbekannter Fehler bei der Bilderstellung",
     "Only one input image is supported." : "Es wird nur ein Eingabebild unterstützt.",
     "Bad HTTP method" : "Ungültige HTTP-Methode",
