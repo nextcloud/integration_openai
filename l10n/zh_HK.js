@@ -24,6 +24,7 @@ OC.L10N.register(
     "Too many files. Max is 500" : "檔案數目過多。最多可上傳 500 個檔案",
     "Could not read audio file." : "無法讀取音訊檔。",
     "Unknown audio subtitling error" : "不詳的音訊字幕錯誤",
+    "Unknown audio transcription error" : "不詳的音訊轉錄錯誤",
     "Unknown image generation error" : "不詳的影像產生錯誤",
     "Only one input image is supported." : "只支援一張輸入圖片。",
     "Bad HTTP method" : "不正確的 HTTP 方法",
