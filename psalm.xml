@@ -46,6 +46,8 @@
 				<referencedClass name="GuzzleHttp\Exception\ClientException" />
 				<referencedClass name="GuzzleHttp\Exception\ConnectException" />
 				<referencedClass name="GuzzleHttp\Utils" />
+				<referencedClass name="GuzzleHttp\Psr7\Utils" />
+				<referencedClass name="GuzzleHttp\Psr7\CachingStream" />
 				<referencedClass name="OCP\TaskProcessing\EShapeType" />
 				<referencedClass name="OCP\TaskProcessing\TaskTypes\TextToTextProofread" />
 				<referencedClass name="OCP\TaskProcessing\TaskTypes\TextToTextReformatParagraphs" />
