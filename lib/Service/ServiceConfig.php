@@ -21,6 +21,25 @@ use OCA\OpenAi\AppInfo\Application;
  * describe which service they belong to.
  */
 class ServiceConfig implements JsonSerializable {
+	/*
+	 * Constants added after 5.x must not live in Application: during an app
+	 * update the old Application class is already loaded, so the migrations
+	 * would not see them.
+	 */
+
+	/**
+	 * The modalities the admin can select models for. Each selected model of a
+	 * modality is exposed as one task processing provider per task type of
+	 * that modality.
+	 */
+	public const MODALITY_TEXT = 'text';
+	public const MODALITY_IMAGE = 'image';
+	public const MODALITY_STT = 'stt';
+	public const MODALITY_TTS = 'tts';
+
+	/** Sent to and accepted from the frontend in place of a stored secret */
+	public const SECRET_PLACEHOLDER = '**********';
+
 	/**
 	 * Value types of the writable service properties, used for validation
 	 * when the admin saves a service.
@@ -474,10 +493,10 @@ class ServiceConfig implements JsonSerializable {
 
 	public function isModalityEnabled(string $modality): bool {
 		return match ($modality) {
-			Application::MODALITY_TEXT => $this->textEnabled,
-			Application::MODALITY_IMAGE => $this->imageEnabled,
-			Application::MODALITY_STT => $this->sttEnabled,
-			Application::MODALITY_TTS => $this->ttsEnabled,
+			self::MODALITY_TEXT => $this->textEnabled,
+			self::MODALITY_IMAGE => $this->imageEnabled,
+			self::MODALITY_STT => $this->sttEnabled,
+			self::MODALITY_TTS => $this->ttsEnabled,
 			default => false,
 		};
 	}
@@ -493,10 +512,10 @@ class ServiceConfig implements JsonSerializable {
 			return [];
 		}
 		return match ($modality) {
-			Application::MODALITY_TEXT => $this->textModels,
-			Application::MODALITY_IMAGE => $this->imageModels,
-			Application::MODALITY_STT => $this->sttModels,
-			Application::MODALITY_TTS => $this->ttsModels,
+			self::MODALITY_TEXT => $this->textModels,
+			self::MODALITY_IMAGE => $this->imageModels,
+			self::MODALITY_STT => $this->sttModels,
+			self::MODALITY_TTS => $this->ttsModels,
 			default => [],
 		};
 	}
@@ -594,8 +613,8 @@ class ServiceConfig implements JsonSerializable {
 	 */
 	public function jsonSerializeRedacted(): array {
 		$values = $this->jsonSerialize();
-		$values['api_key'] = $this->apiKey === '' ? '' : Application::SECRET_PLACEHOLDER;
-		$values['basic_password'] = $this->basicPassword === '' ? '' : Application::SECRET_PLACEHOLDER;
+		$values['api_key'] = $this->apiKey === '' ? '' : self::SECRET_PLACEHOLDER;
+		$values['basic_password'] = $this->basicPassword === '' ? '' : self::SECRET_PLACEHOLDER;
 		$values['display_name'] = $this->getDisplayName();
 		$values['is_using_openai'] = $this->isUsingOpenAi();
 		$values['model_endpoint_url'] = $this->getRequestUrl() . '/models';

@@ -78,7 +78,7 @@ class Version060000Date20260908120000 extends SimpleMigrationStep {
 	 * translation on the transcription one.
 	 */
 	private const NEW_SLUG_BY_OLD_SLUG = [
-		Application::MODALITY_TEXT => [
+		ServiceConfig::MODALITY_TEXT => [
 			'text2text' => 'text2text',
 			'text2text:chat' => 'text2text:chat',
 			'text2text:chatwithtools' => 'text2text:chatwithtools',
@@ -98,17 +98,17 @@ class Version060000Date20260908120000 extends SimpleMigrationStep {
 			'analyze-images' => 'analyze-images',
 			'audio2audio:chat' => 'audio2audio:chat',
 		],
-		Application::MODALITY_IMAGE => [
+		ServiceConfig::MODALITY_IMAGE => [
 			'text2image' => 'text2image',
 			'text2image-improved-prompt' => 'text2image-improved-prompt',
 		],
-		Application::MODALITY_STT => [
+		ServiceConfig::MODALITY_STT => [
 			'audio2text' => 'audio2text',
 			'audio2text-subtitles' => 'audio2text:subtitles',
 			'audio2text-enhanced' => 'audio2text-enhanced',
 			'audio2audio:translate' => 'audio2audio:translate',
 		],
-		Application::MODALITY_TTS => [
+		ServiceConfig::MODALITY_TTS => [
 			'text2speech' => 'text2speech',
 		],
 	];
@@ -159,7 +159,7 @@ class Version060000Date20260908120000 extends SimpleMigrationStep {
 		// also has to clean up after an upgrade that stopped halfway.
 		$this->jobList->remove('OCA\\OpenAi\\Cron\\RefreshModels');
 
-		if ($this->appConfig->getValueString(Application::APP_ID, Application::SERVICES_CONFIG_KEY, '', lazy: true) !== '') {
+		if ($this->appConfig->getValueString(Application::APP_ID, ServicesService::SERVICES_CONFIG_KEY, '', lazy: true) !== '') {
 			// already migrated
 			return;
 		}
@@ -178,10 +178,10 @@ class Version060000Date20260908120000 extends SimpleMigrationStep {
 		];
 		/** @var array<string, ServiceConfig> $serviceByModality */
 		$serviceByModality = [
-			Application::MODALITY_TEXT => $mainService,
-			Application::MODALITY_IMAGE => $mainService,
-			Application::MODALITY_STT => $mainService,
-			Application::MODALITY_TTS => $mainService,
+			ServiceConfig::MODALITY_TEXT => $mainService,
+			ServiceConfig::MODALITY_IMAGE => $mainService,
+			ServiceConfig::MODALITY_STT => $mainService,
+			ServiceConfig::MODALITY_TTS => $mainService,
 		];
 
 		foreach ($this->getOverrides() as $prefix => [$modality, $quotaType]) {
@@ -223,9 +223,9 @@ class Version060000Date20260908120000 extends SimpleMigrationStep {
 	 */
 	private function getOverrides(): array {
 		return [
-			'image_' => [Application::MODALITY_IMAGE, Application::QUOTA_TYPE_IMAGE],
-			'stt_' => [Application::MODALITY_STT, Application::QUOTA_TYPE_TRANSCRIPTION],
-			'tts_' => [Application::MODALITY_TTS, Application::QUOTA_TYPE_SPEECH],
+			'image_' => [ServiceConfig::MODALITY_IMAGE, Application::QUOTA_TYPE_IMAGE],
+			'stt_' => [ServiceConfig::MODALITY_STT, Application::QUOTA_TYPE_TRANSCRIPTION],
+			'tts_' => [ServiceConfig::MODALITY_TTS, Application::QUOTA_TYPE_SPEECH],
 		];
 	}
 
@@ -310,9 +310,9 @@ class Version060000Date20260908120000 extends SimpleMigrationStep {
 
 	private function isModalityEnabledInOldConfig(string $modality): bool {
 		return match ($modality) {
-			Application::MODALITY_IMAGE => $this->getBool('t2i_provider_enabled', true),
-			Application::MODALITY_STT => $this->getBool('stt_provider_enabled', true),
-			Application::MODALITY_TTS => $this->getBool('tts_provider_enabled', true),
+			ServiceConfig::MODALITY_IMAGE => $this->getBool('t2i_provider_enabled', true),
+			ServiceConfig::MODALITY_STT => $this->getBool('stt_provider_enabled', true),
+			ServiceConfig::MODALITY_TTS => $this->getBool('tts_provider_enabled', true),
 			default => $this->getBool('llm_provider_enabled', true),
 		};
 	}
@@ -324,9 +324,9 @@ class Version060000Date20260908120000 extends SimpleMigrationStep {
 	 */
 	private function getOldModel(string $modality): string {
 		$key = match ($modality) {
-			Application::MODALITY_IMAGE => 'default_image_model_id',
-			Application::MODALITY_STT => 'default_stt_model_id',
-			Application::MODALITY_TTS => 'default_speech_model_id',
+			ServiceConfig::MODALITY_IMAGE => 'default_image_model_id',
+			ServiceConfig::MODALITY_STT => 'default_stt_model_id',
+			ServiceConfig::MODALITY_TTS => 'default_speech_model_id',
 		};
 		return $this->getString($key) ?: Application::DEFAULT_MODEL_ID;
 	}
