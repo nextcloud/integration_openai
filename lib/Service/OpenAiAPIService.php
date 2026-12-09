@@ -1372,7 +1372,7 @@ class OpenAiAPIService {
 	public function getExpTextProcessingTime(ServiceConfig $service): int {
 		return $this->getExpProcessingTime(
 			$service,
-			Application::TEXT_PROCESSING_TIME_KEY,
+			ServicesService::TEXT_PROCESSING_TIME_KEY,
 			$service->isUsingOpenAi()
 				? Application::DEFAULT_OPENAI_TEXT_GENERATION_TIME
 				: Application::DEFAULT_LOCALAI_TEXT_GENERATION_TIME,
@@ -1382,7 +1382,7 @@ class OpenAiAPIService {
 	public function updateExpTextProcessingTime(int $runtime, ServiceConfig $service): void {
 		$this->updateExpProcessingTime(
 			$service,
-			Application::TEXT_PROCESSING_TIME_KEY,
+			ServicesService::TEXT_PROCESSING_TIME_KEY,
 			$this->getExpTextProcessingTime($service),
 			$runtime,
 		);
@@ -1394,7 +1394,7 @@ class OpenAiAPIService {
 	public function getExpImgProcessingTime(ServiceConfig $service): int {
 		return $this->getExpProcessingTime(
 			$service,
-			Application::IMAGE_PROCESSING_TIME_KEY,
+			ServicesService::IMAGE_PROCESSING_TIME_KEY,
 			$service->isUsingOpenAi()
 				? Application::DEFAULT_OPENAI_IMAGE_GENERATION_TIME
 				: Application::DEFAULT_LOCALAI_IMAGE_GENERATION_TIME,
@@ -1404,7 +1404,7 @@ class OpenAiAPIService {
 	public function updateExpImgProcessingTime(int $runtime, ServiceConfig $service): void {
 		$this->updateExpProcessingTime(
 			$service,
-			Application::IMAGE_PROCESSING_TIME_KEY,
+			ServicesService::IMAGE_PROCESSING_TIME_KEY,
 			$this->getExpImgProcessingTime($service),
 			$runtime,
 		);

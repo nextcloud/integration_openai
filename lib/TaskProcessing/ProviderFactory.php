@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\OpenAi\TaskProcessing;
 
-use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Service\ChunkService;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
@@ -54,16 +53,16 @@ class ProviderFactory {
 	public function getProviders(): array {
 		$providers = [];
 		foreach ($this->servicesService->getServices() as $service) {
-			foreach ($service->getModels(Application::MODALITY_TEXT) as $model) {
+			foreach ($service->getModels(ServiceConfig::MODALITY_TEXT) as $model) {
 				array_push($providers, ...$this->getTextProviders($service, $model));
 			}
-			foreach ($service->getModels(Application::MODALITY_IMAGE) as $model) {
+			foreach ($service->getModels(ServiceConfig::MODALITY_IMAGE) as $model) {
 				array_push($providers, ...$this->getImageProviders($service, $model));
 			}
-			foreach ($service->getModels(Application::MODALITY_STT) as $model) {
+			foreach ($service->getModels(ServiceConfig::MODALITY_STT) as $model) {
 				array_push($providers, ...$this->getSttProviders($service, $model));
 			}
-			foreach ($service->getModels(Application::MODALITY_TTS) as $model) {
+			foreach ($service->getModels(ServiceConfig::MODALITY_TTS) as $model) {
 				array_push($providers, ...$this->getTtsProviders($service, $model));
 			}
 		}
@@ -109,7 +108,7 @@ class ProviderFactory {
 		}
 		// The integrated audio-in/audio-out chat endpoint needs the input
 		// transcript, which is a separate speech-to-text request
-		$sttModel = $service->getFirstModel(Application::MODALITY_STT);
+		$sttModel = $service->getFirstModel(ServiceConfig::MODALITY_STT);
 		if (
 			$service->getMultimodalAudioEnabled()
 			&& $sttModel !== null
@@ -117,7 +116,7 @@ class ProviderFactory {
 		) {
 			$providers[] = new AudioToAudioChatProvider(
 				$this->openAiAPIService, $this->l, $this->logger, $service, $model,
-				$sttModel, $service->getFirstModel(Application::MODALITY_TTS),
+				$sttModel, $service->getFirstModel(ServiceConfig::MODALITY_TTS),
 			);
 		}
 		return $providers;
@@ -135,7 +134,7 @@ class ProviderFactory {
 		);
 		$providers = [$textToImage];
 		// The prompt improvement needs a text model of the same service
-		$textModel = $service->getFirstModel(Application::MODALITY_TEXT);
+		$textModel = $service->getFirstModel(ServiceConfig::MODALITY_TEXT);
 		if ($textModel !== null) {
 			$providers[] = new TextToImageImprovedPromptProvider(
 				$textToImage,
@@ -165,7 +164,7 @@ class ProviderFactory {
 		}
 
 		// The following ones need a text model of the same service
-		$textModel = $service->getFirstModel(Application::MODALITY_TEXT);
+		$textModel = $service->getFirstModel(ServiceConfig::MODALITY_TEXT);
 		if ($textModel === null) {
 			return $providers;
 		}
@@ -177,7 +176,7 @@ class ProviderFactory {
 			);
 		}
 		// ... and speech generation on top of that
-		$ttsModel = $service->getFirstModel(Application::MODALITY_TTS);
+		$ttsModel = $service->getFirstModel(ServiceConfig::MODALITY_TTS);
 		if ($ttsModel !== null && $service->getTranslationEnabled()) {
 			$providers[] = new AudioToAudioTranslateProvider(
 				$this->openAiAPIService, $this->translateService, $this->watermarkingService,

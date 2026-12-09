@@ -32,6 +32,18 @@ use Throwable;
  * preferences.
  */
 class ServicesService {
+	/** App config key holding the JSON list of connected services */
+	public const SERVICES_CONFIG_KEY = 'services';
+
+	/**
+	 * Prefixes of the app config keys holding the measured processing time of
+	 * a service. The ID of the service is appended to them, so that a slow
+	 * service does not skew the runtime estimate of a fast one.
+	 */
+	public const TEXT_PROCESSING_TIME_KEY = 'text_generation_time';
+	public const IMAGE_PROCESSING_TIME_KEY = 'image_generation_time';
+	public const PROCESSING_TIME_KEYS = [self::TEXT_PROCESSING_TIME_KEY, self::IMAGE_PROCESSING_TIME_KEY];
+
 	/** @var ServiceConfig[]|null */
 	private ?array $servicesCache = null;
 
@@ -73,7 +85,7 @@ class ServicesService {
 	 * @return list<array<string, mixed>> rows that have a string 'id'
 	 */
 	private function getStoredServices(): array {
-		$storedString = $this->appConfig->getValueString(Application::APP_ID, Application::SERVICES_CONFIG_KEY, '[]', lazy: true);
+		$storedString = $this->appConfig->getValueString(Application::APP_ID, self::SERVICES_CONFIG_KEY, '[]', lazy: true);
 		try {
 			$stored = json_decode($storedString, true, flags: JSON_THROW_ON_ERROR);
 		} catch (Throwable $e) {
@@ -153,7 +165,7 @@ class ServicesService {
 	public function updateService(string $id, array $values): ServiceConfig {
 		$this->validate($values);
 		foreach (ServiceConfig::SECRET_PROPERTIES as $secret) {
-			if (($values[$secret] ?? null) === Application::SECRET_PLACEHOLDER) {
+			if (($values[$secret] ?? null) === ServiceConfig::SECRET_PLACEHOLDER) {
 				unset($values[$secret]);
 			}
 		}
@@ -186,7 +198,7 @@ class ServicesService {
 			throw new Exception('Unknown service: ' . $id);
 		}
 		$this->storeServices($remaining);
-		foreach (Application::PROCESSING_TIME_KEYS as $key) {
+		foreach (self::PROCESSING_TIME_KEYS as $key) {
 			$this->appConfig->deleteKey(Application::APP_ID, $key . '_' . $id);
 		}
 		$this->deleteAllUserCredentials($id);
@@ -333,9 +345,9 @@ class ServicesService {
 			$apiKey = $this->getUserApiKey($userId, $service->getId());
 			$basicPassword = $this->getUserBasicPassword($userId, $service->getId());
 			$credentials[$service->getId()] = [
-				'api_key' => $apiKey === '' ? '' : Application::SECRET_PLACEHOLDER,
+				'api_key' => $apiKey === '' ? '' : ServiceConfig::SECRET_PLACEHOLDER,
 				'basic_user' => $this->getUserBasicUser($userId, $service->getId()),
-				'basic_password' => $basicPassword === '' ? '' : Application::SECRET_PLACEHOLDER,
+				'basic_password' => $basicPassword === '' ? '' : ServiceConfig::SECRET_PLACEHOLDER,
 			];
 		}
 		return $credentials;
@@ -354,7 +366,7 @@ class ServicesService {
 				continue;
 			}
 			$value = $values[$key];
-			if ($value === Application::SECRET_PLACEHOLDER) {
+			if ($value === ServiceConfig::SECRET_PLACEHOLDER) {
 				continue;
 			}
 			$configKey = $this->userKey($serviceId, $key);
@@ -383,7 +395,7 @@ class ServicesService {
 		}, $services);
 		$this->appConfig->setValueString(
 			Application::APP_ID,
-			Application::SERVICES_CONFIG_KEY,
+			self::SERVICES_CONFIG_KEY,
 			json_encode($stored, JSON_THROW_ON_ERROR),
 			lazy: true,
 			sensitive: true,
