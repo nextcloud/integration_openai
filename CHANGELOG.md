@@ -8,6 +8,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [6.0.1] - 2026-12-09
+
+### Fixed
+
+- Fix the upgrade from 5.x to 6.0 failing during the migration @marcelklehr [#485](https://github.com/nextcloud/integration_openai/pull/485)
+
 ## [6.0.0] - 2026-12-08
 
 ### Breaking changes
