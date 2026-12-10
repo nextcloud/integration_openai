@@ -19,6 +19,7 @@ OC.L10N.register(
     "Request timeout (seconds)" : "Eltempiĝo (sekundoj)",
     "Authentication" : "Aŭtentigo",
     "Authentication method" : "Aŭtentiga metodo",
-    "Images" : "Bildoj"
+    "Images" : "Bildoj",
+    "Question" : "Demando"
 },
 "nplurals=2; plural=(n != 1);");
