@@ -11,6 +11,8 @@ use DateInterval;
 use DateTime;
 use Exception;
 use OCA\OpenAi\AppInfo\Application;
+use OCA\OpenAi\AuditLog\Operation;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\PreConditionNotMetException;
@@ -36,6 +38,7 @@ class OpenAiSettingsService {
 	public function __construct(
 		private IConfig $config,
 		private IAppConfig $appConfig,
+		private IEventDispatcher $eventDispatcher,
 	) {
 	}
 
@@ -250,6 +253,9 @@ class OpenAiSettingsService {
 		if (isset($adminConfig['usage_storage_time'])) {
 			$this->setUsageStorageTime($adminConfig['usage_storage_time']);
 		}
+		$this->eventDispatcher->dispatchTyped(Operation::AdminConfigUpdated->event('OpenAI admin settings were changed: %s', [
+			'changedKeys' => implode(', ', array_keys($adminConfig)),
+		]));
 	}
 
 	/**

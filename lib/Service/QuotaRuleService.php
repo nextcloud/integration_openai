@@ -9,12 +9,14 @@ namespace OCA\OpenAi\Service;
 
 use Exception;
 use OCA\OpenAi\AppInfo\Application;
+use OCA\OpenAi\AuditLog\Operation;
 use OCA\OpenAi\Db\EntityType;
 use OCA\OpenAi\Db\QuotaRuleMapper;
 use OCA\OpenAi\Db\QuotaUsageMapper;
 use OCA\OpenAi\Db\QuotaUserMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\ICacheFactory;
 use OCP\IGroupManager;
 use OCP\IL10N;
@@ -32,6 +34,7 @@ class QuotaRuleService {
 		private IL10N $l10n,
 		private LoggerInterface $logger,
 		private ServicesService $servicesService,
+		private IEventDispatcher $eventDispatcher,
 	) {
 	}
 
@@ -127,6 +130,10 @@ class QuotaRuleService {
 		}
 		$id = $this->quotaRuleMapper->addRule(0, 0, 0, 0, $serviceId);
 		$this->clearCache();
+		$this->eventDispatcher->dispatchTyped(Operation::QuotaRuleCreated->event('OpenAI quota rule %d was created for service %s', [
+			'ruleId' => $id,
+			'serviceId' => $serviceId,
+		]));
 		return [
 			'id' => $id,
 			'type' => 0,
@@ -148,8 +155,20 @@ class QuotaRuleService {
 		$this->validateRuleBasics($rule);
 		$this->validateService($rule['service_id']);
 		$this->validateEntities($rule['entities']);
+		$exists = $this->quotaRuleMapper->ruleExists($id);
 		$this->quotaRuleMapper->updateRule($id, $rule['type'], $rule['amount'], $rule['priority'], $rule['pool'], $rule['service_id']);
-		$this->quotaUserMapper->setUsers($id, $rule['entities']);
+		try {
+			$this->quotaUserMapper->setUsers($id, $rule['entities']);
+		} finally {
+			if ($exists) {
+				$this->eventDispatcher->dispatchTyped(Operation::QuotaRuleUpdated->event('OpenAI quota rule %d of service %s was updated: type %d, amount %d', [
+					'ruleId' => $id,
+					'serviceId' => $rule['service_id'],
+					'type' => $rule['type'],
+					'amount' => $rule['amount'],
+				]));
+			}
+		}
 		$rule['id'] = $id;
 		$this->clearCache();
 		return $rule;
@@ -161,8 +180,13 @@ class QuotaRuleService {
 	 */
 	public function deleteRule(int $id): void {
 		$this->quotaUserMapper->deleteByRuleId($id);
-		$this->quotaRuleMapper->deleteRule($id);
+		$deleted = $this->quotaRuleMapper->deleteRule($id);
 		$this->clearCache();
+		if ($deleted > 0) {
+			$this->eventDispatcher->dispatchTyped(Operation::QuotaRuleDeleted->event('OpenAI quota rule %d was deleted', [
+				'ruleId' => $id,
+			]));
+		}
 	}
 
 	/**
