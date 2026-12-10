@@ -11,9 +11,11 @@ namespace OCA\OpenAi\Service;
 
 use Exception;
 use OCA\OpenAi\AppInfo\Application;
+use OCA\OpenAi\AuditLog\Operation;
 use OCA\OpenAi\Db\QuotaRuleMapper;
 use OCA\OpenAi\Db\QuotaUserMapper;
 use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
 use OCP\ICacheFactory;
 use OCP\IConfig;
@@ -56,6 +58,7 @@ class ServicesService {
 		private LoggerInterface $logger,
 		private QuotaRuleMapper $quotaRuleMapper,
 		private QuotaUserMapper $quotaUserMapper,
+		private IEventDispatcher $eventDispatcher,
 	) {
 	}
 
@@ -150,7 +153,11 @@ class ServicesService {
 		$services = $this->getServices();
 		$services[] = ServiceConfig::fromArray($this->generateId(), $values);
 		$this->storeServices($services);
-		return $this->getServiceOrFail(end($services)->getId());
+		$service = $this->getServiceOrFail(end($services)->getId());
+		$this->eventDispatcher->dispatchTyped(Operation::ServiceCreated->event('OpenAI service %s was created', [
+			'serviceId' => $service->getId(),
+		]));
+		return $service;
 	}
 
 	/**
@@ -203,6 +210,9 @@ class ServicesService {
 		}
 		$this->deleteAllUserCredentials($id);
 		$this->deleteQuotaRules($id);
+		$this->eventDispatcher->dispatchTyped(Operation::ServiceDeleted->event('OpenAI service %s was deleted', [
+			'serviceId' => $id,
+		]));
 	}
 
 	/**
@@ -380,6 +390,10 @@ class ServicesService {
 				$this->config->setUserValue($userId, Application::APP_ID, $configKey, $this->crypto->encrypt($value));
 			}
 		}
+		$this->eventDispatcher->dispatchTyped(Operation::UserCredentialsUpdated->event('User %s updated their credentials for OpenAI service %s', [
+			'userId' => $userId,
+			'serviceId' => $serviceId,
+		]));
 	}
 
 	/**

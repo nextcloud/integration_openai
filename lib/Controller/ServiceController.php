@@ -10,13 +10,16 @@ declare(strict_types=1);
 namespace OCA\OpenAi\Controller;
 
 use Exception;
+use OCA\OpenAi\AuditLog\Operation;
 use OCA\OpenAi\Service\OpenAiAPIService;
+use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IRequest;
 
 /**
@@ -32,6 +35,7 @@ class ServiceController extends Controller {
 		IRequest $request,
 		private ServicesService $servicesService,
 		private OpenAiAPIService $openAiAPIService,
+		private IEventDispatcher $eventDispatcher,
 		private ?string $userId,
 	) {
 		parent::__construct($appName, $request);
@@ -72,7 +76,7 @@ class ServiceController extends Controller {
 				return new DataResponse(['error' => $property . ' can only be set through the sensitive endpoint'], Http::STATUS_BAD_REQUEST);
 			}
 		}
-		return $this->doUpdate($id, $values);
+		return $this->doUpdate($id, $values, Operation::ServiceUpdated);
 	}
 
 	/**
@@ -86,18 +90,28 @@ class ServiceController extends Controller {
 	 */
 	#[PasswordConfirmationRequired]
 	public function updateSensitive(string $id, array $values): DataResponse {
-		return $this->doUpdate($id, $values);
+		return $this->doUpdate($id, $values, Operation::ServiceCredentialsUpdated);
 	}
 
 	/**
 	 * @param array $values properties to change
+	 * @param Operation $operation audit log operation of the update
 	 */
-	private function doUpdate(string $id, array $values): DataResponse {
+	private function doUpdate(string $id, array $values, Operation $operation): DataResponse {
 		try {
 			$service = $this->servicesService->updateService($id, $values);
 		} catch (Exception $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
+		$changedKeys = array_keys(array_filter(
+			$values,
+			static fn (mixed $value, string|int $key): bool => $key !== 'id' && $value !== ServiceConfig::SECRET_PLACEHOLDER,
+			ARRAY_FILTER_USE_BOTH,
+		));
+		$this->eventDispatcher->dispatchTyped($operation->event('OpenAI service %s was updated, changed keys: %s', [
+			'serviceId' => $id,
+			'changedKeys' => implode(', ', $changedKeys),
+		]));
 		return new DataResponse($service->jsonSerializeRedacted());
 	}
 
@@ -139,7 +153,12 @@ class ServiceController extends Controller {
 	public function autoDetectModalities(string $id): DataResponse {
 		try {
 			$service = $this->servicesService->getServiceOrFail($id);
-			return new DataResponse($this->openAiAPIService->autoDetectModalities($service));
+			$detected = $this->openAiAPIService->autoDetectModalities($service);
+			$this->eventDispatcher->dispatchTyped(Operation::ServiceUpdated->event('OpenAI service %s was updated, changed keys: %s', [
+				'serviceId' => $id,
+				'changedKeys' => implode(', ', array_keys($detected)),
+			]));
+			return new DataResponse($detected);
 		} catch (Exception $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}

@@ -124,3 +124,20 @@ There is an "Artificial intelligence" section in the **admin** settings where yo
 There is an "Artificial intelligence" section in the **personal** settings where users can set their personal API key or basic auth credentials
 for each connected service, as well as view their usage quota per service. Using your own credentials for a service lifts that service's quotas.
 Users can also choose to disable the Nextcloud Assistant even if the Assistant app is installed.
+
+## Audit log
+
+When the `admin_audit` app is enabled, these actions are written to the audit log. Secrets such as API keys and passwords are never logged, only the names of changed settings.
+
+| Operation | Logged when |
+|---|---|
+| `integration_openai.service.created` | An admin adds a service |
+| `integration_openai.service.updated` | An admin changes the settings of a service or auto-detects its modalities |
+| `integration_openai.service_credentials.updated` | An admin changes the URL or the credentials of a service |
+| `integration_openai.service.deleted` | An admin deletes a service |
+| `integration_openai.user_credentials.updated` | A user stores their own credentials for a service |
+| `integration_openai.quota_rule.created` | An admin adds a quota rule |
+| `integration_openai.quota_rule.updated` | An admin changes a quota rule |
+| `integration_openai.quota_rule.deleted` | An admin deletes a quota rule |
+| `integration_openai.admin_config.updated` | An admin changes the quota period or the usage storage time |
+| `integration_openai.quota_usage.exported` | An admin downloads the quota usage of the users |
