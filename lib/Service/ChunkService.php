@@ -44,13 +44,14 @@ class ChunkService {
 		// as possible up to the maximum size, cutting at the best available
 		// boundary: paragraph, then sentence, then word, or nowhere.
 		$chunks = [];
-		$remaining = $prompt;
-		while (mb_strlen($remaining) > $maxChars) {
-			$splitLength = self::findSplitLength(mb_substr($remaining, 0, $maxChars));
-			$chunks[] = mb_substr($remaining, 0, $splitLength);
-			$remaining = mb_substr($remaining, $splitLength);
+		$length = mb_strlen($prompt);
+		$position = 0;
+		while ($length - $position > $maxChars) {
+			$splitLength = self::findSplitLength(mb_substr($prompt, $position, $maxChars));
+			$chunks[] = mb_substr($prompt, $position, $splitLength);
+			$position += $splitLength;
 		}
-		$chunks[] = $remaining;
+		$chunks[] = mb_substr($prompt, $position);
 		return $chunks;
 	}
 
@@ -65,17 +66,23 @@ class ChunkService {
 			return $newlinePosition + 1;
 		}
 
+		// Sentence ends, including CJK variants (、 。 ！ ？), then any other
+		// non-word character. Byte offsets are safe to cut at since matches
+		// are aligned on character boundaries.
 		$sentenceEndLength = null;
-		$nonWordLength = null;
-		for ($i = mb_strlen($window) - 1; $i >= 0 && ($sentenceEndLength === null || $nonWordLength === null); $i--) {
-			$char = mb_substr($window, $i, 1);
-			if ($sentenceEndLength === null && in_array($char, ['!', '.', '?'], true)) {
-				$sentenceEndLength = $i + 1;
-			} elseif ($nonWordLength === null && preg_match('/\W/u', $char) === 1) {
-				$nonWordLength = $i + 1;
-			}
+		if (preg_match_all('/[!.?。！？、]/u', $window, $matches, PREG_OFFSET_CAPTURE) !== false && $matches[0] !== []) {
+			[$match, $byteOffset] = end($matches[0]);
+			$sentenceEndLength = mb_strlen(mb_strcut($window, 0, $byteOffset + strlen($match)));
+		}
+		if ($sentenceEndLength !== null) {
+			return $sentenceEndLength;
 		}
 
-		return $sentenceEndLength ?? $nonWordLength ?? mb_strlen($window);
+		if (preg_match_all('/\W/u', $window, $matches, PREG_OFFSET_CAPTURE) !== false && $matches[0] !== []) {
+			[$match, $byteOffset] = end($matches[0]);
+			return mb_strlen(mb_strcut($window, 0, $byteOffset + strlen($match)));
+		}
+
+		return mb_strlen($window);
 	}
 }

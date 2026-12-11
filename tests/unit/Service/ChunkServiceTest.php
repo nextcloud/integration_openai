@@ -76,7 +76,7 @@ class ChunkServiceTest extends TestCase {
 	}
 
 	public function testMultibyteCharacters(): void {
-		$input = "Voilà un texte accentué\navec des caractères japonais \ne-et-un-final-sans-saut";
+		$input = "Voilà un texte accentué\n日本語のテキスト。次の文です！第三の文\net-un-final-sans-saut";
 		$this->assertLossless($this->split($input), $input);
 	}
 
@@ -93,7 +93,7 @@ class ChunkServiceTest extends TestCase {
 
 	public function testChunkingDisabledReturnsInputUnchanged(): void {
 		$service = ServiceConfig::fromArray('test', ['chunk_size' => 0]);
-		$input = str_repeat('aaaa bbbb\n', 20);
+		$input = str_repeat("aaaa bbbb\n", 20);
 		$this->assertSame([$input], $this->chunkService->chunkSplitPrompt($service, $input));
 	}
 
