@@ -1,6 +1,7 @@
 OC.L10N.register(
     "integration_openai",
     {
+    "Text generation" : "Tekst genereren",
     "Image generation" : "Image generation",
     "Audio transcription" : "Audiotranscriptie",
     "Unknown" : "Onbekend",
