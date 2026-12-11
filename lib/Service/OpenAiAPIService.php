@@ -1508,6 +1508,11 @@ class OpenAiAPIService {
 
 			if ($stream) {
 				$options['headers']['Accept'] = 'text/event-stream';
+				// the SSE parser consumes the stream as-is and cannot decompress it:
+				// gzip and deflate are the only encodings Guzzle's StreamHandler inflates,
+				// so the server's default Accept-Encoding of "br, gzip" can make
+				// providers answer with brotli binary instead of readable events
+				$options['headers']['Accept-Encoding'] = 'identity';
 				$options['stream'] = true;
 				// Guzzle's StreamHandler only supports HTTP/1.x, so streamed
 				// responses must not force the default HTTP/2 transport settings.
