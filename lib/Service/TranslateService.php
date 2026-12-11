@@ -14,6 +14,7 @@ use OCP\ICacheFactory;
 use Psr\Log\LoggerInterface;
 
 class TranslateService {
+	public const CACHE_TTL = 60 * 60 * 24 * 7;
 	public const SYSTEM_PROMPT = 'You are a translations expert that ONLY outputs a valid JSON with the translated text in the following format: { "translation": "<translated text>" } .';
 	public const JSON_RESPONSE_FORMAT = [
 		'response_format' => [
@@ -143,7 +144,7 @@ class TranslateService {
 			if ($preferStreaming && $reportOutput !== null) {
 				$reportOutput($translation);
 			}
-			$cache->set($cacheKey, $decodedCompletion['translation']);
+			$cache->set($cacheKey, $decodedCompletion['translation'], self::CACHE_TTL);
 		}
 		return $translation;
 	}
