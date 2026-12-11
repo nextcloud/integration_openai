@@ -34,7 +34,7 @@ class ChunkService {
 			throw new \InvalidArgumentException('Chunk size must not be negative');
 		}
 
-		if (!$chunkSize || (mb_strlen($prompt) <= $maxChars)) {
+		if (!$chunkSize || (strlen($prompt) <= $maxChars)) {
 			// Chunking is disabled or prompt is short enough to be a single chunk
 			return [$prompt];
 		}
@@ -43,46 +43,72 @@ class ChunkService {
 		// chunk whatever characters the text ends with. Each chunk takes as much
 		// as possible up to the maximum size, cutting at the best available
 		// boundary: paragraph, then sentence, then word, or nowhere.
+		// Byte offsets throughout: every cut lands on a character boundary
+		// (newline, regex match or aligned window end), so extraction with
+		// substr never splits a multibyte character and never rescans the
+		// input. mb_substr/mb_strcut must not be used here: they scan the
+		// string linearly from its start, which makes splitting quadratic.
 		$chunks = [];
-		$length = mb_strlen($prompt);
+		$byteLength = strlen($prompt);
 		$position = 0;
-		while ($length - $position > $maxChars) {
-			$splitLength = self::findSplitLength(mb_substr($prompt, $position, $maxChars));
-			$chunks[] = mb_substr($prompt, $position, $splitLength);
+		while ($byteLength - $position > $maxChars) {
+			$splitLength = self::findSplitLength(self::windowBytes($prompt, $position, $maxChars));
+			$chunks[] = substr($prompt, $position, $splitLength);
 			$position += $splitLength;
 		}
-		$chunks[] = mb_substr($prompt, $position);
+		$chunks[] = substr($prompt, $position);
 		return $chunks;
 	}
 
 	/**
-	 * The number of leading characters of the window to take as one chunk: up
+	 * Up to $length bytes starting at $offset, ending on a character
+	 * boundary. When a single multibyte character straddles the limit, it is
+	 * taken whole so that splitting always makes progress.
+	 */
+	private static function windowBytes(string $prompt, int $offset, int $length): string {
+		$window = substr($prompt, $offset, $length);
+		$i = strlen($window) - 1;
+		while ($i > 0 && (ord($window[$i]) & 0xC0) === 0x80) {
+			$i--;
+		}
+		if ($i >= 0 && strlen($window) > 0) {
+			$lead = ord($window[$i]);
+			$sequenceLength = $lead >= 0xF0 ? 4 : ($lead >= 0xE0 ? 3 : ($lead >= 0xC0 ? 2 : 1));
+			if ($i + $sequenceLength > strlen($window)) {
+				$window = substr($window, 0, $i);
+			}
+		}
+		if ($window === '') {
+			// a single character larger than the window itself: take it whole
+			// so that splitting always makes progress
+			$lead = ord($prompt[$offset]);
+			$sequenceLength = $lead >= 0xF0 ? 4 : ($lead >= 0xE0 ? 3 : ($lead >= 0xC0 ? 2 : 1));
+			$window = substr($prompt, $offset, $sequenceLength);
+		}
+		return $window;
+	}
+
+	/**
+	 * The number of leading bytes of the window to take as one chunk: up
 	 * to the last newline it contains, or the last sentence end, or the last
 	 * non-word character, or the whole window when there is no boundary.
 	 */
 	private static function findSplitLength(string $window): int {
-		$newlinePosition = mb_strrpos($window, "\n");
+		$newlinePosition = strrpos($window, "\n");
 		if ($newlinePosition !== false) {
 			return $newlinePosition + 1;
 		}
 
-		// Sentence ends, including CJK variants (、 。 ！ ？), then any other
-		// non-word character. Byte offsets are safe to cut at since matches
-		// are aligned on character boundaries.
-		$sentenceEndLength = null;
 		if (preg_match_all('/[!.?。！？、]/u', $window, $matches, PREG_OFFSET_CAPTURE) !== false && $matches[0] !== []) {
 			[$match, $byteOffset] = end($matches[0]);
-			$sentenceEndLength = mb_strlen(mb_strcut($window, 0, $byteOffset + strlen($match)));
-		}
-		if ($sentenceEndLength !== null) {
-			return $sentenceEndLength;
+			return $byteOffset + strlen($match);
 		}
 
 		if (preg_match_all('/\W/u', $window, $matches, PREG_OFFSET_CAPTURE) !== false && $matches[0] !== []) {
 			[$match, $byteOffset] = end($matches[0]);
-			return mb_strlen(mb_strcut($window, 0, $byteOffset + strlen($match)));
+			return $byteOffset + strlen($match);
 		}
 
-		return mb_strlen($window);
+		return strlen($window);
 	}
 }
