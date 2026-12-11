@@ -45,6 +45,14 @@ return [
 				);
 			}
 
+			if (str_contains($filePath, '/smalot/pdfparser/')) {
+				return str_replace(
+					"'\\\\Smalot\\\\PdfParser\\\\",
+					"'\\\\" . str_replace('\\', '\\\\', $prefix) . '\\\\Smalot\\\\PdfParser\\\\',
+					$content
+				);
+			}
+
 			return $content;
 		},
 	],
