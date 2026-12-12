@@ -87,6 +87,13 @@ class ChunkServiceTest extends TestCase {
 		}
 	}
 
+	public function testSingleMultibyteCharInTinyWindow(): void {
+		// the whole-character fallback may consume the rest of the input
+		// exactly, in which case no empty remainder is appended
+		$service = ServiceConfig::fromArray('test', ['max_tokens' => 1]);
+		$this->assertSame(['😀'], $this->chunkService->chunkSplitPrompt($service, '😀', true));
+	}
+
 	public function testEmptyInput(): void {
 		$this->assertSame([''], $this->split(''));
 	}

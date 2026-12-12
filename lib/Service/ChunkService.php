@@ -53,7 +53,9 @@ class ChunkService {
 			$chunks[] = substr($prompt, $position, $splitLength);
 			$position += $splitLength;
 		}
-		$chunks[] = substr($prompt, $position);
+		if ($position < $byteLength) {
+			$chunks[] = substr($prompt, $position);
+		}
 		return $chunks;
 	}
 
