@@ -8,6 +8,7 @@
 namespace OCA\OpenAi\Controller;
 
 use Exception;
+use OCA\OpenAi\AuditLog\Operation;
 use OCA\OpenAi\Service\QuotaRuleService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -15,6 +16,7 @@ use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\AppFramework\Http\TextPlainResponse;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IRequest;
 
 class QuotaRuleController extends Controller {
@@ -22,6 +24,7 @@ class QuotaRuleController extends Controller {
 		string $appName,
 		IRequest $request,
 		private QuotaRuleService $quotaRuleService,
+		private IEventDispatcher $eventDispatcher,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -103,6 +106,12 @@ class QuotaRuleController extends Controller {
 					fputcsv($csv, $row);
 				}
 				rewind($csv);
+				$this->eventDispatcher->dispatchTyped(Operation::QuotaUsageExported->event('OpenAI quota usage from %d to %d of quota type %d was exported for service %s', [
+					'startDate' => $startDate,
+					'endDate' => $endDate,
+					'type' => $type,
+					'serviceId' => $serviceId,
+				]));
 
 				$response = new Http\StreamResponse($csv, Http::STATUS_OK);
 				$response->setHeaders([
