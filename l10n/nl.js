@@ -17,6 +17,7 @@ OC.L10N.register(
     "Memories" : "Herinneringen",
     "The memories to be injected into the chat session." : "De herinneringen die in de chatsessie moeten worden ingevoegd.",
     "Speed" : "Snelheid",
+    "Voice" : "Stem",
     "The transcribed audio input" : "De transcriptie van de audio-invoer",
     "Text output" : "Tekstuitvoer",
     "The text translation" : "De vertaling van de tekst",
