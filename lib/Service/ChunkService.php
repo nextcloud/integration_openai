@@ -43,11 +43,8 @@ class ChunkService {
 		// chunk whatever characters the text ends with. Each chunk takes as much
 		// as possible up to the maximum size, cutting at the best available
 		// boundary: paragraph, then sentence, then word, or nowhere.
-		// Byte offsets throughout: every cut lands on a character boundary
-		// (newline, regex match or aligned window end), so extraction with
-		// substr never splits a multibyte character and never rescans the
-		// input. mb_substr/mb_strcut must not be used here: they scan the
-		// string linearly from its start, which makes splitting quadratic.
+		// Byte offsets: mb_substr/mb_strcut would rescan the string linearly
+		// on every call, and every cut here lands on a character boundary.
 		$chunks = [];
 		$byteLength = strlen($prompt);
 		$position = 0;
@@ -99,7 +96,7 @@ class ChunkService {
 			return $newlinePosition + 1;
 		}
 
-		if (preg_match_all('/[!.?。！？、]/u', $window, $matches, PREG_OFFSET_CAPTURE) !== false && $matches[0] !== []) {
+		if (preg_match_all('/[!.?。！？]/u', $window, $matches, PREG_OFFSET_CAPTURE) !== false && $matches[0] !== []) {
 			[$match, $byteOffset] = end($matches[0]);
 			return $byteOffset + strlen($match);
 		}
