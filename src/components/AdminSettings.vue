@@ -370,6 +370,7 @@ export default {
 					llm_extra_params: service.llm_extra_params,
 					max_tokens: parseInt(service.max_tokens) || 1,
 					chunk_size: parseInt(service.chunk_size) || 0,
+					stt_prompt: service.stt_prompt,
 					system_prompt_summary: service.system_prompt_summary,
 					system_prompt_translate: service.system_prompt_translate,
 					multimodal_image_enabled: service.multimodal_image_enabled,

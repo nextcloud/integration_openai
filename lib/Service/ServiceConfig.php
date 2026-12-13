@@ -57,6 +57,7 @@ class ServiceConfig implements JsonSerializable {
 		'llm_extra_params' => 'string',
 		'max_tokens' => 'integer',
 		'chunk_size' => 'integer',
+		'stt_prompt' => 'string',
 		'system_prompt_summary' => 'string',
 		'system_prompt_translate' => 'string',
 		'multimodal_image_enabled' => 'boolean',
@@ -83,6 +84,8 @@ class ServiceConfig implements JsonSerializable {
 	public const SECRET_PROPERTIES = ['api_key', 'basic_password'];
 
 	/** Transcription upload limit that OpenAI documents */
+	private const STT_PROMPT_MAX_LENGTH = 800;
+
 	private const OPENAI_TRANSCRIPTION_UPLOAD_BYTES = 25 * 1000 * 1000;
 	/** Transcription upload limit that Eden AI documents */
 	private const EDEN_AI_TRANSCRIPTION_UPLOAD_BYTES = 100 * 1000 * 1000;
@@ -115,6 +118,7 @@ class ServiceConfig implements JsonSerializable {
 		private string $llmExtraParams = '',
 		private int $maxTokens = Application::DEFAULT_MAX_NUM_OF_TOKENS,
 		private int $chunkSize = Application::DEFAULT_CHUNK_SIZE,
+		private string $sttPrompt = '',
 		private string $systemPromptSummary = '',
 		private string $systemPromptTranslate = '',
 		// these mirror the defaults of the single-service configuration, so
@@ -183,6 +187,8 @@ class ServiceConfig implements JsonSerializable {
 				case 'max_tokens': $new->maxTokens = max(1, (int)$value);
 					break;
 				case 'chunk_size': $new->chunkSize = (int)$value === 0 ? 0 : max(Application::MIN_CHUNK_SIZE, (int)$value);
+					break;
+				case 'stt_prompt': $new->sttPrompt = mb_substr(trim((string)$value), 0, self::STT_PROMPT_MAX_LENGTH);
 					break;
 				case 'system_prompt_summary': $new->systemPromptSummary = (string)$value;
 					break;
@@ -442,6 +448,10 @@ class ServiceConfig implements JsonSerializable {
 		return $this->chunkSize;
 	}
 
+	public function getSttPrompt(): string {
+		return $this->sttPrompt;
+	}
+
 	public function getSystemPromptSummary(): string {
 		return $this->systemPromptSummary;
 	}
@@ -567,6 +577,7 @@ class ServiceConfig implements JsonSerializable {
 			'llm_extra_params' => $this->llmExtraParams,
 			'max_tokens' => $this->maxTokens,
 			'chunk_size' => $this->chunkSize,
+			'stt_prompt' => $this->sttPrompt,
 			'system_prompt_summary' => $this->systemPromptSummary,
 			'system_prompt_translate' => $this->systemPromptTranslate,
 			'multimodal_image_enabled' => $this->multimodalImageEnabled,

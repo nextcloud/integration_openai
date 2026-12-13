@@ -955,6 +955,9 @@ class OpenAiAPIService {
 		if ($language !== 'detect_language') {
 			$params['language'] = $language;
 		}
+		if ($service->getSttPrompt() !== '') {
+			$params['prompt'] = $service->getSttPrompt();
+		}
 		$endpoint = $translate ? 'audio/translations' : 'audio/transcriptions';
 		$contentType = 'multipart/form-data';
 

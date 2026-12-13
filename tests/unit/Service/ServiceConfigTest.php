@@ -55,4 +55,20 @@ class ServiceConfigTest extends TestCase {
 
 		$this->assertSame($expected, $service->getTranscriptionUploadLimitBytes());
 	}
+
+	public function testTranscriptionPromptIsEmptyByDefault(): void {
+		$service = new ServiceConfig('s1');
+
+		$this->assertSame('', $service->getSttPrompt());
+		$this->assertSame('', $service->jsonSerialize()['stt_prompt']);
+	}
+
+	public function testTranscriptionPromptIsTrimmedAndCapped(): void {
+		$service = (new ServiceConfig('s1'))->with(['stt_prompt' => '  Nextcloud, Gewürztraminer  ']);
+		$this->assertSame('Nextcloud, Gewürztraminer', $service->getSttPrompt());
+
+		$service = $service->with(['stt_prompt' => str_repeat('é', 900)]);
+		$this->assertSame(800, mb_strlen($service->getSttPrompt()));
+		$this->assertSame($service->getSttPrompt(), $service->jsonSerialize()['stt_prompt']);
+	}
 }

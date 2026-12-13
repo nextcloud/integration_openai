@@ -300,6 +300,21 @@
 								</template>
 							</NcButton>
 						</div>
+						<div class="line">
+							<NcTextArea
+								:id="'openai-stt-prompt-' + service.id"
+								:model-value="service.stt_prompt"
+								class="input input--full"
+								:label="t('integration_openai', 'Transcription prompt')"
+								:placeholder="t('integration_openai', 'Leave empty to send no prompt with transcription requests')"
+								@update:model-value="onInput({ stt_prompt: $event })" />
+							<NcButton variant="tertiary"
+								:title="t('integration_openai', 'Sent with every transcription request as the \'prompt\' field. Speech models use it as a hint for names and terms that are easily misspelled. Only the first 800 characters are kept.')">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
+						</div>
 						<h5>{{ t('integration_openai', 'Multimodal LLM Support') }}</h5>
 						<NcNoteCard type="info">
 							{{ t('integration_openai', 'Which kinds of attachments the models of this service accept.') }}
