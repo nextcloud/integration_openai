@@ -63,10 +63,12 @@ class Version030102Date20241003155512 extends SimpleMigrationStep {
 				$qbSelect->expr()->eq('appid', $qbSelect->createNamedParameter(Application::APP_ID, IQueryBuilder::PARAM_STR))
 			);
 
-		$or = $qbSelect->expr()->orx();
-		$or->add($qbSelect->expr()->eq('configkey', $qbSelect->createNamedParameter('api_key', IQueryBuilder::PARAM_STR)));
-		$or->add($qbSelect->expr()->eq('configkey', $qbSelect->createNamedParameter('basic_password', IQueryBuilder::PARAM_STR)));
-		$qbSelect->andWhere($or);
+		$qbSelect->andWhere(
+			$qbSelect->expr()->orx(
+				$qbSelect->expr()->eq('configkey', $qbSelect->createNamedParameter('api_key', IQueryBuilder::PARAM_STR)),
+				$qbSelect->expr()->eq('configkey', $qbSelect->createNamedParameter('basic_password', IQueryBuilder::PARAM_STR)),
+			)
+		);
 
 		$qbSelect->andWhere(
 			$qbSelect->expr()->nonEmptyString('configvalue')
