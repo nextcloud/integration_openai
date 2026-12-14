@@ -194,6 +194,7 @@ class MultiServiceTest extends TestCase {
 			$this->createMock(\OCP\IL10N::class),
 			$this->createMock(\Psr\Log\LoggerInterface::class),
 			\OCP\Server::get(WatermarkingService::class),
+			new \OCA\OpenAi\Service\ChunkService(),
 			$service,
 			self::SPEECH_MODEL,
 		);
@@ -227,7 +228,7 @@ class MultiServiceTest extends TestCase {
 
 		$this->iClient->expects($this->once())->method('post')->with($url, $options)->willReturn($iResponse);
 
-		$ttsProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => null, includeWatermark: false);
+		$ttsProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true, includeWatermark: false);
 	}
 
 	public function testTextToImageProvider(): void {
