@@ -1635,7 +1635,7 @@ TEXT;
 
 		$this->iClient->expects($this->once())->method('post')->with($url, $options)->willReturn($iResponse);
 
-		$result = $this->openAiApiService->requestChatCompletion(
+		$result = $this->openAiApiService->createChatCompletion(
 			self::TEST_USER1,
 			$this->service,
 			Application::DEFAULT_MODEL_ID,

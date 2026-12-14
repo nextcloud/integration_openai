@@ -402,9 +402,7 @@ class OpenAiAPIService {
 		}
 		$params['prompt'] = $prompt;
 		$params['max_tokens'] = $maxTokens;
-		if ($n !== 1) {
-			$params['n'] = $n;
-		}
+		$params['n'] = $n;
 		if ($userId !== null) {
 			$params['user'] = $userId;
 		}
@@ -415,6 +413,10 @@ class OpenAiAPIService {
 		}
 		if ($extraParams !== null) {
 			$params = array_merge($extraParams, $params);
+		}
+		// 1 is the API default, and some models reject an explicit n
+		if ($n === 1) {
+			unset($params['n']);
 		}
 
 		$response = $this->request($userId, $service, 'completions', $params, 'POST');
@@ -761,9 +763,7 @@ class OpenAiAPIService {
 			$params['model'] = $modelRequestParam;
 		}
 		$params['messages'] = $messages;
-		if ($n !== 1) {
-			$params['n'] = $n;
-		}
+		$params['n'] = $n;
 		$params['stream'] = $stream;
 
 		$maxTokensLimit = $service->getMaxTokens();
@@ -791,6 +791,10 @@ class OpenAiAPIService {
 		}
 		if ($extraParams !== null) {
 			$params = array_merge($extraParams, $params);
+		}
+		// 1 is the API default, and some models reject an explicit n
+		if ($n === 1) {
+			unset($params['n']);
 		}
 		if ($stream && $service->isUsingOpenAi()) {
 			$params['stream_options'] = array_merge(
