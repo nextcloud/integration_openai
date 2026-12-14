@@ -402,7 +402,9 @@ class OpenAiAPIService {
 		}
 		$params['prompt'] = $prompt;
 		$params['max_tokens'] = $maxTokens;
-		$params['n'] = $n;
+		if ($n !== 1) {
+			$params['n'] = $n;
+		}
 		if ($userId !== null) {
 			$params['user'] = $userId;
 		}
@@ -759,7 +761,9 @@ class OpenAiAPIService {
 			$params['model'] = $modelRequestParam;
 		}
 		$params['messages'] = $messages;
-		$params['n'] = $n;
+		if ($n !== 1) {
+			$params['n'] = $n;
+		}
 		$params['stream'] = $stream;
 
 		$maxTokensLimit = $service->getMaxTokens();
