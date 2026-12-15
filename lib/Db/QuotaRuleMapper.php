@@ -147,12 +147,30 @@ class QuotaRuleMapper extends QBMapper {
 	 * @param int $id
 	 * @throws Exception
 	 */
-	public function deleteRule(int $id): void {
+	public function ruleExists(int $id): bool {
+		$qb = $this->db->getQueryBuilder();
+
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->setMaxResults(1);
+		$result = $qb->executeQuery();
+		$exists = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $exists;
+	}
+
+	/**
+	 * @param int $id
+	 * @return int number of deleted rules
+	 * @throws Exception
+	 */
+	public function deleteRule(int $id): int {
 		$qb = $this->db->getQueryBuilder();
 
 		$qb->delete($this->getTableName())
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
-		$qb->executeStatement();
+		return $qb->executeStatement();
 	}
 
 	/**
