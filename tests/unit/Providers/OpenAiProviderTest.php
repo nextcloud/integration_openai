@@ -214,7 +214,6 @@ class OpenAiProviderTest extends TestCase {
 		);
 
 		$prompt = 'This is a test prompt';
-		$n = 1;
 
 		$response = '{
 			"id": "chatcmpl-123",
@@ -244,7 +243,6 @@ class OpenAiProviderTest extends TestCase {
 		$options['body'] = json_encode([
 			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
 			'messages' => [['role' => 'user', 'content' => $prompt]],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -283,7 +281,6 @@ class OpenAiProviderTest extends TestCase {
 		$options['body'] = json_encode([
 			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
 			'messages' => [['role' => 'user', 'content' => 'This is a test prompt']],
-			'n' => 1,
 			'stream' => true,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -336,7 +333,6 @@ class OpenAiProviderTest extends TestCase {
 		$options['body'] = json_encode([
 			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
 			'messages' => [['role' => 'user', 'content' => 'This is a test prompt']],
-			'n' => 1,
 			'stream' => true,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -407,7 +403,6 @@ class OpenAiProviderTest extends TestCase {
 		$options['body'] = json_encode([
 			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
 			'messages' => [['role' => 'user', 'content' => 'Tell me more about Amsterdam']],
-			'n' => 1,
 			'stream' => true,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -458,7 +453,6 @@ class OpenAiProviderTest extends TestCase {
 		);
 
 		$prompt = 'This is a test prompt';
-		$n = 1;
 
 		$response = '{
 			"id": "chatcmpl-123",
@@ -490,7 +484,6 @@ class OpenAiProviderTest extends TestCase {
 		$options['body'] = json_encode([
 			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
 			'messages' => [['role' => 'user', 'content' => $message]],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -522,7 +515,6 @@ class OpenAiProviderTest extends TestCase {
 		);
 
 		$prompt = 'This is a test prompt';
-		$n = 1;
 
 		$response = '{
 			"id": "chatcmpl-123",
@@ -554,7 +546,6 @@ class OpenAiProviderTest extends TestCase {
 		$options['body'] = json_encode([
 			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
 			'messages' => [['role' => 'user', 'content' => $message]],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -588,7 +579,6 @@ class OpenAiProviderTest extends TestCase {
 
 		$textInput = 'This is a test prompt';
 		$toneInput = 'friendlier';
-		$n = 1;
 
 		$response = '{
 			"id": "chatcmpl-123",
@@ -620,7 +610,6 @@ class OpenAiProviderTest extends TestCase {
 		$options['body'] = json_encode([
 			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
 			'messages' => [['role' => 'user', 'content' => $message]],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -653,7 +642,6 @@ class OpenAiProviderTest extends TestCase {
 		);
 
 		$prompt = 'This is a test prompt';
-		$n = 1;
 
 		$response = '{
             "id": "chatcmpl-123",
@@ -687,7 +675,6 @@ class OpenAiProviderTest extends TestCase {
 				['role' => 'system', 'content' => SummaryProvider::DEFAULT_SYSTEM_PROMPT],
 				['role' => 'user', 'content' => $prompt],
 			],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -723,7 +710,6 @@ class OpenAiProviderTest extends TestCase {
 		);
 
 		$prompt = 'This is a test prompt';
-		$n = 1;
 
 		$response = '{
             "id": "chatcmpl-123",
@@ -757,7 +743,6 @@ class OpenAiProviderTest extends TestCase {
 				['role' => 'system', 'content' => $adminSystemPrompt . ' '],
 				['role' => 'user', 'content' => $prompt],
 			],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -790,7 +775,6 @@ class OpenAiProviderTest extends TestCase {
 		);
 
 		$prompt = 'This is a test prompt';
-		$n = 1;
 
 		$response = '{
             "id": "chatcmpl-123",
@@ -825,7 +809,6 @@ class OpenAiProviderTest extends TestCase {
 				['role' => 'system', 'content' => $systemPrompt],
 				['role' => 'user', 'content' => $prompt],
 			],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -858,7 +841,6 @@ class OpenAiProviderTest extends TestCase {
 		);
 
 		$inputText = 'This is a test prompt';
-		$n = 1;
 		$fromLang = 'Swedish';
 		$toLang = 'English';
 		$aiContent = ['translation' => 'This is a test response.'];
@@ -896,7 +878,6 @@ class OpenAiProviderTest extends TestCase {
 				['role' => 'system', 'content' => TranslateService::SYSTEM_PROMPT],
 				['role' => 'user', 'content' => $prompt],
 			],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -941,7 +922,6 @@ class OpenAiProviderTest extends TestCase {
 		);
 
 		$inputText = 'This is a test prompt';
-		$n = 1;
 		$fromLang = 'English';
 		$toLang = 'Polish';
 		$aiContent = ['translation' => 'This is a test response.'];
@@ -979,7 +959,6 @@ class OpenAiProviderTest extends TestCase {
 				['role' => 'system', 'content' => TranslateService::SYSTEM_PROMPT . PHP_EOL . $adminSystemPrompt],
 				['role' => 'user', 'content' => $prompt],
 			],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -1477,7 +1456,6 @@ class OpenAiProviderTest extends TestCase {
 		);
 
 		$inputText = 'Alpha part. Beta part.';
-		$n = 1;
 
 		$response = '{
             "id": "chatcmpl-123",
@@ -1524,7 +1502,6 @@ TEXT;
 				['role' => 'system', 'content' => $systemPrompt],
 				['role' => 'user', 'content' => $inputText],
 			],
-			'n' => $n,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -1602,7 +1579,6 @@ TEXT;
 		$options['body'] = json_encode([
 			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
 			'messages' => [['role' => 'user', 'content' => 'Tell me more about Amsterdam']],
-			'n' => 1,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,
@@ -1629,6 +1605,45 @@ TEXT;
 
 		$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_TEXT);
 		$this->assertEquals(21, $usage);
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testRequestChatCompletionSendsNOnlyWhenNotOne(): void {
+		$response = json_encode([
+			'choices' => [
+				['index' => 0, 'finish_reason' => 'stop', 'message' => ['role' => 'assistant', 'content' => 'First']],
+				['index' => 1, 'finish_reason' => 'stop', 'message' => ['role' => 'assistant', 'content' => 'Second']],
+			],
+			'usage' => ['prompt_tokens' => 9, 'completion_tokens' => 12, 'total_tokens' => 21],
+		]);
+
+		$url = self::OPENAI_API_BASE . 'chat/completions';
+		$options = ['timeout' => Application::OPENAI_DEFAULT_REQUEST_TIMEOUT, 'headers' => ['User-Agent' => Application::USER_AGENT, 'Authorization' => self::AUTHORIZATION_HEADER, 'Content-Type' => 'application/json']];
+		$options['body'] = json_encode([
+			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
+			'messages' => [['role' => 'user', 'content' => 'Give me two answers']],
+			'n' => 2,
+			'stream' => false,
+			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
+			'user' => self::TEST_USER1,
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn($response);
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+
+		$this->iClient->expects($this->once())->method('post')->with($url, $options)->willReturn($iResponse);
+
+		$result = $this->openAiApiService->createChatCompletion(
+			self::TEST_USER1,
+			$this->service,
+			Application::DEFAULT_MODEL_ID,
+			'Give me two answers',
+			n: 2,
+		);
+
+		$this->assertSame(['First', 'Second'], $result['messages']);
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 	}
 
@@ -1719,7 +1734,6 @@ TEXT;
 					],
 				],
 			],
-			'n' => 1,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'tools' => json_decode($toolsJson),
@@ -1845,7 +1859,6 @@ TEXT;
 				],
 				['role' => 'user', 'content' => $prompt],
 			],
-			'n' => 1,
 			'stream' => false,
 			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
 			'user' => self::TEST_USER1,

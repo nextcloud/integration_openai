@@ -414,6 +414,10 @@ class OpenAiAPIService {
 		if ($extraParams !== null) {
 			$params = array_merge($extraParams, $params);
 		}
+		// 1 is the API default, and some models reject an explicit n
+		if ($n === 1) {
+			unset($params['n']);
+		}
 
 		$response = $this->request($userId, $service, 'completions', $params, 'POST');
 
@@ -787,6 +791,10 @@ class OpenAiAPIService {
 		}
 		if ($extraParams !== null) {
 			$params = array_merge($extraParams, $params);
+		}
+		// 1 is the API default, and some models reject an explicit n
+		if ($n === 1) {
+			unset($params['n']);
 		}
 		if ($stream && $service->isUsingOpenAi()) {
 			$params['stream_options'] = array_merge(
