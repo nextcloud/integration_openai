@@ -28,6 +28,14 @@ class ServiceConfig implements JsonSerializable {
 	 */
 
 	/**
+	 * Speech input limit in bytes, defaulting to OpenAI's documented 4096
+	 * characters — one character is at least one byte, so a byte budget can
+	 * never exceed a character limit. A service limit of 0 disables chunking.
+	 * (https://platform.openai.com/docs/api-reference/audio/createSpeech#audio-createspeech-input)
+	 */
+	public const DEFAULT_SPEECH_INPUT_LIMIT = 4096;
+
+	/**
 	 * The modalities the admin can select models for. Each selected model of a
 	 * modality is exposed as one task processing provider per task type of
 	 * that modality.
@@ -138,7 +146,7 @@ class ServiceConfig implements JsonSerializable {
 		private array $imageModels = [],
 		private array $sttModels = [],
 		private array $ttsModels = [],
-		private ?int $ttsInputLimit = Application::DEFAULT_SPEECH_INPUT_LIMIT,
+		private ?int $ttsInputLimit = self::DEFAULT_SPEECH_INPUT_LIMIT,
 		private array $quotas = Application::DEFAULT_QUOTAS,
 	) {
 	}

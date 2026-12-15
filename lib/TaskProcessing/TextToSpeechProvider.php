@@ -178,12 +178,13 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 				if ($textChunks !== []) {
 					$chunks = $textChunks;
 				}
-				// Reject up front when the whole input cannot fit in the remaining
-				// quota, so a failed synthesis never consumes the chunks that did
-				// complete.
-				if ($this->openAiAPIService->isQuotaExceeded($userId, Application::QUOTA_TYPE_SPEECH, $this->service, mb_strlen($prompt))) {
-					throw new UserFacingProcessingException('Speech generation quota exceeded', userFacingMessage: $this->l->t('The input is too long for your remaining speech generation quota'));
-				}
+			}
+			// Reject up front when the chunks to send cannot fit in the
+			// remaining quota, so a failed synthesis never consumes the chunks
+			// that did complete.
+			$charsToSend = array_sum(array_map('mb_strlen', $chunks));
+			if ($this->openAiAPIService->isQuotaExceeded($userId, Application::QUOTA_TYPE_SPEECH, $this->service, $charsToSend)) {
+				throw new UserFacingProcessingException('Speech generation quota exceeded', userFacingMessage: $this->l->t('The input is too long for your remaining speech generation quota'));
 			}
 			$audioParts = [];
 			foreach ($chunks as $chunkIndex => $chunk) {
