@@ -1410,6 +1410,50 @@ class OpenAiProviderTest extends TestCase {
 		}
 	}
 
+	public function testTextToSpeechProviderPreflightsQuotaWithoutInputLimit(): void {
+		// a service without an input limit still cannot overrun the speech quota
+		$limitedService = $this->servicesService->addService([
+			'url' => self::OPENAI_API_BASE,
+			'api_key' => '123456',
+			'name' => 'unlimited-quota-service',
+			'tts_models' => [self::TTS_MODEL],
+			'tts_input_limit' => 0,
+			'quotas' => [Application::QUOTA_TYPE_SPEECH => 4000],
+		]);
+
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$this->createMock(WatermarkingService::class),
+			new ChunkService(),
+			$limitedService,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturnArgument(0);
+
+		// 4750 bytes sent in a single request, over the 4000-character quota
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		$this->iClient->expects($this->never())->method('post');
+		$this->notificationManager->expects($this->never())->method('createNotification');
+
+		try {
+			try {
+				$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+				$this->fail('A synthesis that cannot fit in the quota must not start');
+			} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+				$this->assertStringContainsString('quota', (string)$e->getUserFacingMessage());
+			}
+
+			$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH);
+			$this->assertEquals(0, $usage);
+		} finally {
+			$this->servicesService->deleteService($limitedService->getId());
+		}
+	}
+
 	public function testTextToSpeechProviderDoesNotSendWhitespaceOnlyChunks(): void {
 		$watermarkingService = $this->createMock(WatermarkingService::class);
 		$watermarkingService->method('markAudio')->willReturnArgument(0);
