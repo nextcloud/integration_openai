@@ -1227,6 +1227,99 @@ class OpenAiProviderTest extends TestCase {
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 	}
 
+	public function testTextToSpeechProviderHonorsTheConfiguredInputLimit(): void {
+		$service = $this->servicesService->addService(['tts_input_limit' => 150]);
+		$this->servicesService->setUserCredentials(self::TEST_USER1, $service->getId(), [
+			'api_key' => 'This is a PHPUnit test API key',
+		]);
+		try {
+			$watermarkingService = $this->createMock(WatermarkingService::class);
+			$watermarkingService->method('markAudio')->willReturnArgument(0);
+			$TTSProvider = new TextToSpeechProvider(
+				$this->openAiApiService,
+				$l10n = $this->createMock(\OCP\IL10N::class),
+				$this->createMock(\Psr\Log\LoggerInterface::class),
+				$watermarkingService,
+				new ChunkService(),
+				$service,
+				self::TTS_MODEL,
+			);
+			$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+			// ~440 bytes of sentence-structured input under a 150-byte limit
+			$inputText = str_repeat('A test sentence. ', 26);
+
+			$requests = [];
+			$callIndex = 0;
+			$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests, &$callIndex) {
+				$requests[] = $options;
+				$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+				$iResponse->method('getBody')->willReturn('audio-' . $callIndex);
+				$iResponse->method('getStatusCode')->willReturn(200);
+				$callIndex++;
+				return $iResponse;
+			});
+
+			$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+			$this->assertGreaterThan(1, count($requests), 'A configured limit splits the input');
+			$chunkInputs = array_map(
+				static fn (array $options) => json_decode($options['body'], true)['input'],
+				$requests,
+			);
+			foreach ($chunkInputs as $chunkInput) {
+				$this->assertLessThanOrEqual(150, strlen($chunkInput), 'Every chunk fits within the configured limit');
+			}
+			$this->assertSame($inputText . "\n\n" . 'This was generated using Artificial Intelligence.', implode('', $chunkInputs));
+		} finally {
+			$this->servicesService->deleteService($service->getId());
+		}
+	}
+
+	public function testTextToSpeechProviderWithoutInputLimitSendsOneRequest(): void {
+		$service = $this->servicesService->addService(['tts_input_limit' => 0]);
+		$this->servicesService->setUserCredentials(self::TEST_USER1, $service->getId(), [
+			'api_key' => 'This is a PHPUnit test API key',
+		]);
+		try {
+			$watermarkingService = $this->createMock(WatermarkingService::class);
+			$watermarkingService->method('markAudio')->willReturnArgument(0);
+			$TTSProvider = new TextToSpeechProvider(
+				$this->openAiApiService,
+				$l10n = $this->createMock(\OCP\IL10N::class),
+				$this->createMock(\Psr\Log\LoggerInterface::class),
+				$watermarkingService,
+				new ChunkService(),
+				$service,
+				self::TTS_MODEL,
+			);
+			$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+			// longer than OpenAI's 4096, but this service declares no limit
+			$inputText = str_repeat('A test sentence. ', 300);
+
+			$requests = [];
+			$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests) {
+				$requests[] = $options;
+				$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+				$iResponse->method('getBody')->willReturn('audio-bytes');
+				$iResponse->method('getStatusCode')->willReturn(200);
+				return $iResponse;
+			});
+
+			$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+			$this->assertCount(1, $requests, 'A service without a limit gets the whole input in one request');
+			$this->assertSame(
+				$inputText . "\n\n" . 'This was generated using Artificial Intelligence.',
+				json_decode($requests[0]['body'], true)['input'],
+			);
+			$this->assertSame('audio-bytes', $result['speech']->getData());
+		} finally {
+			$this->servicesService->deleteService($service->getId());
+		}
+	}
+
 	public function testTextToSpeechProviderStripsTagsAtChunkJoins(): void {
 		$watermarkingService = $this->createMock(WatermarkingService::class);
 		$watermarkingService->method('markAudio')->willReturnArgument(0);

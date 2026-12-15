@@ -29,6 +29,13 @@ class Application extends App implements IBootstrap {
 	public const DEFAULT_IMAGE_MODEL_ID = 'gpt-image-1-mini';
 	public const DEFAULT_TRANSCRIPTION_MODEL_ID = 'whisper-1';
 	public const DEFAULT_SPEECH_MODEL_ID = 'tts-1-hd';
+	/**
+	 * Speech input limit in bytes, defaulting to OpenAI's documented 4096
+	 * characters — one character is at least one byte, so a byte budget can
+	 * never exceed a character limit. A service limit of 0 disables chunking.
+	 * (https://platform.openai.com/docs/api-reference/audio/createSpeech#audio-createspeech-input)
+	 */
+	public const DEFAULT_SPEECH_INPUT_LIMIT = 4096;
 	public const DEFAULT_SPEECH_VOICE = 'alloy';
 	public const DEFAULT_SPEECH_VOICES = [
 		'alloy', 'ash', 'ballad', 'coral', 'echo', 'fable',
