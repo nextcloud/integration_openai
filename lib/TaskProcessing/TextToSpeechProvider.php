@@ -28,11 +28,6 @@ use Psr\Log\LoggerInterface;
 class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 	use ProviderIdentity;
 
-	// The speech input limit is 4096 characters for OpenAI
-	// (https://platform.openai.com/docs/api-reference/audio/createSpeech#audio-createspeech-input).
-	// One character is at least one byte, so a byte budget can never exceed it.
-	private const SPEECH_CHUNK_BYTES = 4096;
-
 	public function __construct(
 		private OpenAiAPIService $openAiAPIService,
 		private IL10N $l,
@@ -144,7 +139,6 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 		if (!isset($input['input']) || !is_string($input['input'])) {
 			throw new ProcessingException('Invalid prompt');
 		}
-		// For OpenAI the text input limit is 4096 characters (https://platform.openai.com/docs/api-reference/audio/createSpeech#audio-createspeech-input)
 		$prompt = $input['input'];
 
 		if ($includeWatermark) {
@@ -169,10 +163,12 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 		}
 
 		try {
-			// Inputs longer than the speech input limit are synthesized chunk by
-			// chunk and the audio parts concatenated. Splitting at sentence
-			// boundaries keeps the small pauses between parts natural.
-			$chunks = $this->chunkService->splitText($prompt, self::SPEECH_CHUNK_BYTES);
+			// Inputs longer than the service's speech input limit are synthesized
+			// chunk by chunk and the audio parts concatenated. Splitting at
+			// sentence boundaries keeps the small pauses between parts natural.
+			// A service without a limit gets the whole input in one request.
+			$limit = $this->service->getTtsInputLimit();
+			$chunks = $limit === null ? [$prompt] : $this->chunkService->splitText($prompt, $limit);
 			if (count($chunks) > 1) {
 				// Splitting at newlines can produce whitespace-only chunks, for
 				// example with an input starting with a blank line. They carry no
@@ -191,7 +187,7 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 			}
 			$audioParts = [];
 			foreach ($chunks as $chunkIndex => $chunk) {
-				$running = $reportProgress((float)$chunkIndex / count($chunks));
+				$running = $reportProgress((float)$chunkIndex / (float)count($chunks));
 				if (!$running) {
 					throw new ProcessingException('OpenAI/LocalAI task cancelled');
 				}
