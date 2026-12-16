@@ -1193,7 +1193,7 @@ class OpenAiProviderTest extends TestCase {
 		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests, &$callIndex) {
 			$requests[] = $options;
 			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
-			$iResponse->method('getBody')->willReturn('audio-bytes-' . $callIndex);
+			$iResponse->method('getBody')->willReturn("\xFF\xFB" . 'audio-bytes-' . $callIndex);
 			$iResponse->method('getStatusCode')->willReturn(200);
 			$callIndex++;
 			return $iResponse;
@@ -1219,7 +1219,7 @@ class OpenAiProviderTest extends TestCase {
 		$this->assertStringEndsWith('.', $chunkInputs[0]);
 
 		// the audio parts are concatenated in request order
-		$this->assertSame('audio-bytes-0audio-bytes-1', $result['speech']->getData());
+		$this->assertSame("\xFF\xFB" . 'audio-bytes-0' . "\xFF\xFB" . 'audio-bytes-1', $result['speech']->getData());
 
 		// quota usage covers the whole input exactly once
 		$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH);
@@ -1254,7 +1254,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests, &$callIndex) {
 				$requests[] = $options;
 				$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
-				$iResponse->method('getBody')->willReturn('audio-' . $callIndex);
+				$iResponse->method('getBody')->willReturn("\xFF\xFB" . 'audio-' . $callIndex);
 				$iResponse->method('getStatusCode')->willReturn(200);
 				$callIndex++;
 				return $iResponse;
@@ -1273,6 +1273,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->assertSame($inputText . "\n\n" . 'This was generated using Artificial Intelligence.', implode('', $chunkInputs));
 		} finally {
 			$this->servicesService->deleteService($service->getId());
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 		}
 	}
 
@@ -1317,6 +1318,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->assertSame('audio-bytes', $result['speech']->getData());
 		} finally {
 			$this->servicesService->deleteService($service->getId());
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 		}
 	}
 
@@ -1479,7 +1481,7 @@ class OpenAiProviderTest extends TestCase {
 		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests, &$callIndex) {
 			$requests[] = $options;
 			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
-			$iResponse->method('getBody')->willReturn('audio-bytes-' . $callIndex);
+			$iResponse->method('getBody')->willReturn("\xFF\xFB" . 'audio-bytes-' . $callIndex);
 			$iResponse->method('getStatusCode')->willReturn(200);
 			$callIndex++;
 			return $iResponse;
@@ -1560,7 +1562,7 @@ class OpenAiProviderTest extends TestCase {
 		$callIndex = 0;
 		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $makeId3v2) {
 			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
-			$body = $callIndex === 0 ? 'audio-bytes-0' : $makeId3v2();
+			$body = $callIndex === 0 ? "\xFF\xFB" . 'audio-bytes-0' : $makeId3v2();
 			$iResponse->method('getBody')->willReturn($body);
 			$iResponse->method('getStatusCode')->willReturn(200);
 			$callIndex++;
@@ -1572,6 +1574,40 @@ class OpenAiProviderTest extends TestCase {
 			$this->fail('A speech part that is empty once its tags are stripped must not be accepted');
 		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
 			$this->assertStringContainsString('no speech returned', $e->getMessage());
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderRejectsNonMp3Parts(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		// WAV audio: valid speech output, but parts cannot be concatenated
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn('RIFF' . "\x24\x08\x00\x00" . 'WAVEfmt ' . str_repeat("\x00", 64));
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$this->iClient->method('post')->willReturn($iResponse);
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+			$this->fail('Non-MP3 speech parts must not be concatenated');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('MP3', $e->getMessage());
 		}
 
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);

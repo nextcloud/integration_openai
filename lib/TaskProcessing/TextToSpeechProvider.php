@@ -199,6 +199,13 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 				}
 				$part = $apiResponse['body'];
+				// Concatenation and tag stripping are only safe for MP3 parts.
+				// A service answering another format gets a clear error rather
+				// than a concatenated stream that no decoder can read.
+				if (count($chunks) > 1 && FileFormatDetector::getAudioExtension($part) !== 'mp3') {
+					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
+					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
+				}
 				// Metadata tags of later parts would end up in the middle of the
 				// concatenated stream where strict decoders reject them.
 				if ($chunkIndex > 0) {
