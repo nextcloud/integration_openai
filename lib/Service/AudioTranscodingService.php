@@ -41,9 +41,10 @@ class AudioTranscodingService {
 	/**
 	 * Chunks are cut at MP3 frame boundaries, so audio slightly longer than a
 	 * multiple of the chunk length ends in a chunk of a few milliseconds, which
-	 * services reject as too short
+	 * services reject as too short. Kept above the minimum input length of
+	 * known providers (0.1s for OpenAI)
 	 */
-	private const MIN_LAST_CHUNK_SECONDS = 1.0;
+	private const MIN_LAST_CHUNK_SECONDS = 0.2;
 
 	public function __construct(
 		private IBinaryFinder $binaryFinder,
