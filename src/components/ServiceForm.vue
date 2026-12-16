@@ -220,14 +220,14 @@
 						<div class="line">
 							<NcTextField
 								:id="'openai-llm-extra-params-' + service.id"
-								v-model="llmExtraParams"
+								v-model="extraParams.text"
 								class="input"
-								:error="!llmExtraParamsValid"
-								:helper-text="llmExtraParamsValid ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:error="!isExtraParamsValid(extraParams.text)"
+								:helper-text="isExtraParamsValid(extraParams.text) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
 								:label="t('integration_openai', 'Extra completion model parameters')"
 								:placeholder="'{&quot;temperature&quot;:0.7}'"
-								@update:model-value="onLlmExtraParamsInput" />
-							<NcButton variant="tertiary" :title="llmExtraParamHint">
+								@update:model-value="onExtraParamsInput('text')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
 								<template #icon>
 									<HelpCircleOutlineIcon />
 								</template>
@@ -353,6 +353,42 @@
 							@update:model-value="onInput({ image_request_auth: $event })">
 							{{ t('integration_openai', 'Use authentication for image retrieval request') }}
 						</NcCheckboxRadioSwitch>
+						<div class="line">
+							<NcTextField
+								:id="'openai-image-extra-params-' + service.id"
+								v-model="extraParams.image"
+								class="input"
+								:error="!isExtraParamsValid(extraParams.image)"
+								:helper-text="isExtraParamsValid(extraParams.image) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:label="t('integration_openai', 'Extra image model parameters')"
+								:placeholder="'{&quot;quality&quot;:&quot;hd&quot;}'"
+								@update:model-value="onExtraParamsInput('image')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
+						</div>
+					</template>
+
+					<!-- Transcription options -->
+					<template v-if="modality.key === 'stt'">
+						<div class="line">
+							<NcTextField
+								:id="'openai-stt-extra-params-' + service.id"
+								v-model="extraParams.stt"
+								class="input"
+								:error="!isExtraParamsValid(extraParams.stt)"
+								:helper-text="isExtraParamsValid(extraParams.stt) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:label="t('integration_openai', 'Extra transcription model parameters')"
+								:placeholder="'{&quot;diarization&quot;:&quot;true&quot;}'"
+								@update:model-value="onExtraParamsInput('stt')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
+						</div>
 					</template>
 
 					<!-- Speech options -->
@@ -380,6 +416,22 @@
 								:options="service.tts_voices"
 								:input-label="t('integration_openai', 'Default voice to use')"
 								@update:model-value="onInput({ default_tts_voice: $event ?? '' })" />
+						</div>
+						<div class="line">
+							<NcTextField
+								:id="'openai-tts-extra-params-' + service.id"
+								v-model="extraParams.tts"
+								class="input"
+								:error="!isExtraParamsValid(extraParams.tts)"
+								:helper-text="isExtraParamsValid(extraParams.tts) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:label="t('integration_openai', 'Extra speech model parameters')"
+								:placeholder="'{&quot;response_format&quot;:&quot;opus&quot;}'"
+								@update:model-value="onExtraParamsInput('tts')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
 						</div>
 					</template>
 				</div>
@@ -501,7 +553,12 @@ export default {
 			// both are edited locally so that a half-typed value is not sent to
 			// the backend, which rejects it and would then also refuse every
 			// other property of the same request
-			llmExtraParams: this.service.llm_extra_params ?? '',
+			extraParams: {
+				text: this.service.llm_extra_params ?? '',
+				image: this.service.image_extra_params ?? '',
+				stt: this.service.stt_extra_params ?? '',
+				tts: this.service.tts_extra_params ?? '',
+			},
 			defaultImageSize: this.service.default_image_size ?? '',
 			// to prevent some browsers from filling fields with remembered passwords
 			readonly: true,
@@ -510,23 +567,12 @@ export default {
 			// so that expanding a service again does not re-query the service
 			modelsLoaded: false,
 			detecting: false,
-			llmExtraParamHint: t('integration_openai', 'JSON object. Check the API documentation to get the list of all available parameters. For example: {example}', { example: '{"stop":".","temperature":0.7}' }, null, { escape: false, sanitize: false }),
+			extraParamHint: t('integration_openai', 'JSON object. Check the API documentation to get the list of all available parameters. For example: {example}', { example: '{"stop":".","temperature":0.7}' }, null, { escape: false, sanitize: false }),
 			defaultImageSizeParamHint: t('integration_openai', 'Must be in 256x256 format (default is {default})', { default: '1024x1024' }),
 		}
 	},
 
 	computed: {
-		llmExtraParamsValid() {
-			if (this.llmExtraParams.trim() === '') {
-				return true
-			}
-			try {
-				const parsed = JSON.parse(this.llmExtraParams)
-				return parsed !== null && typeof parsed === 'object'
-			} catch {
-				return false
-			}
-		},
 		defaultImageSizeValid() {
 			const size = this.defaultImageSize.trim()
 			return size === '' || /^\d+x\d+$/.test(size)
@@ -614,8 +660,23 @@ export default {
 		// the backend normalizes what it stored, so follow it unless the admin
 		// is in the middle of typing something else
 		'service.llm_extra_params'(value) {
-			if (this.llmExtraParamsValid) {
-				this.llmExtraParams = value ?? ''
+			if (this.isExtraParamsValid(this.extraParams.text)) {
+				this.extraParams.text = value ?? ''
+			}
+		},
+		'service.image_extra_params'(value) {
+			if (this.isExtraParamsValid(this.extraParams.image)) {
+				this.extraParams.image = value ?? ''
+			}
+		},
+		'service.stt_extra_params'(value) {
+			if (this.isExtraParamsValid(this.extraParams.stt)) {
+				this.extraParams.stt = value ?? ''
+			}
+		},
+		'service.tts_extra_params'(value) {
+			if (this.isExtraParamsValid(this.extraParams.tts)) {
+				this.extraParams.tts = value ?? ''
 			}
 		},
 		'service.default_image_size'(value) {
@@ -640,9 +701,22 @@ export default {
 		onSensitiveInput(values) {
 			this.$emit('save-sensitive', values)
 		},
-		onLlmExtraParamsInput() {
-			if (this.llmExtraParamsValid) {
-				this.onInput({ llm_extra_params: this.llmExtraParams.trim() })
+		isExtraParamsValid(value) {
+			if (value.trim() === '') {
+				return true
+			}
+			try {
+				const parsed = JSON.parse(value)
+				return parsed !== null && typeof parsed === 'object'
+			} catch {
+				return false
+			}
+		},
+		onExtraParamsInput(modality) {
+			const value = this.extraParams[modality]
+			if (this.isExtraParamsValid(value)) {
+				const key = modality === 'text' ? 'llm_extra_params' : modality + '_extra_params'
+				this.onInput({ [key]: value.trim() })
 			}
 		},
 		onDefaultImageSizeInput() {
