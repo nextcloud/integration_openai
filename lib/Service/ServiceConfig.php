@@ -55,6 +55,9 @@ class ServiceConfig implements JsonSerializable {
 		'chat_endpoint_enabled' => 'boolean',
 		'use_max_completion_tokens_param' => 'boolean',
 		'llm_extra_params' => 'string',
+		'image_extra_params' => 'string',
+		'stt_extra_params' => 'string',
+		'tts_extra_params' => 'string',
 		'max_tokens' => 'integer',
 		'chunk_size' => 'integer',
 		'system_prompt_summary' => 'string',
@@ -113,6 +116,9 @@ class ServiceConfig implements JsonSerializable {
 		private bool $chatEndpointEnabled = true,
 		private ?bool $useMaxCompletionTokensParam = null,
 		private string $llmExtraParams = '',
+		private string $imageExtraParams = '',
+		private string $sttExtraParams = '',
+		private string $ttsExtraParams = '',
 		private int $maxTokens = Application::DEFAULT_MAX_NUM_OF_TOKENS,
 		private int $chunkSize = Application::DEFAULT_CHUNK_SIZE,
 		private string $systemPromptSummary = '',
@@ -179,6 +185,12 @@ class ServiceConfig implements JsonSerializable {
 				case 'use_max_completion_tokens_param': $new->useMaxCompletionTokensParam = $value === null ? null : (bool)$value;
 					break;
 				case 'llm_extra_params': $new->llmExtraParams = (string)$value;
+					break;
+				case 'image_extra_params': $new->imageExtraParams = (string)$value;
+					break;
+				case 'stt_extra_params': $new->sttExtraParams = (string)$value;
+					break;
+				case 'tts_extra_params': $new->ttsExtraParams = (string)$value;
 					break;
 				case 'max_tokens': $new->maxTokens = max(1, (int)$value);
 					break;
@@ -427,10 +439,38 @@ class ServiceConfig implements JsonSerializable {
 	 * @return array<string, mixed>|null
 	 */
 	public function getLlmExtraParamsArray(): ?array {
-		if ($this->llmExtraParams === '') {
+		return self::decodeExtraParams($this->llmExtraParams);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getImageExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->imageExtraParams);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getSttExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->sttExtraParams);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getTtsExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->ttsExtraParams);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	private static function decodeExtraParams(string $params): ?array {
+		if ($params === '') {
 			return null;
 		}
-		$decoded = json_decode($this->llmExtraParams, true);
+		$decoded = json_decode($params, true);
 		return is_array($decoded) ? $decoded : null;
 	}
 
@@ -565,6 +605,9 @@ class ServiceConfig implements JsonSerializable {
 			'chat_endpoint_enabled' => $this->chatEndpointEnabled,
 			'use_max_completion_tokens_param' => $this->useMaxCompletionTokensParam,
 			'llm_extra_params' => $this->llmExtraParams,
+			'image_extra_params' => $this->imageExtraParams,
+			'stt_extra_params' => $this->sttExtraParams,
+			'tts_extra_params' => $this->ttsExtraParams,
 			'max_tokens' => $this->maxTokens,
 			'chunk_size' => $this->chunkSize,
 			'system_prompt_summary' => $this->systemPromptSummary,

@@ -726,6 +726,181 @@ class MultiServiceTest extends TestCase {
 		]));
 	}
 
+	public function testTranscriptionExtraParamsBecomeMultipartFields(): void {
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+			'stt_extra_params' => '{"diarization": "true", "timestamp_granularities": ["word", "segment"]}',
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn('{"text": "Transcribed text"}');
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::TRANSCRIPTION_BASE . '/audio/transcriptions',
+			$this->callback(function (array $options): bool {
+				$this->assertSame(
+					[
+						['name' => 'diarization', 'contents' => 'true'],
+						['name' => 'timestamp_granularities[]', 'contents' => 'word'],
+						['name' => 'timestamp_granularities[]', 'contents' => 'segment'],
+						['name' => 'model', 'contents' => self::TRANSCRIPTION_MODEL],
+					],
+					array_slice($options['multipart'], 0, 4),
+				);
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$this->assertSame(
+			'Transcribed text',
+			$this->openAiApiService->transcribeBase64Mp3(self::TEST_USER1, $service, base64_encode('audio'), false, self::TRANSCRIPTION_MODEL),
+		);
+	}
+
+	public function testTranscriptionLanguageDetectionIsNotPinnedByExtraParams(): void {
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+			'stt_extra_params' => '{"language": "en", "diarization": "true"}',
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn('{"text": "Transcribed text"}');
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::TRANSCRIPTION_BASE . '/audio/transcriptions',
+			$this->callback(function (array $options): bool {
+				// TEST_USER1 has no stored language preference, so detection is
+				// used and no language field must be sent
+				$this->assertNotContains('language', array_column($options['multipart'], 'name'));
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$this->openAiApiService->transcribeBase64Mp3(self::TEST_USER1, $service, base64_encode('audio'), false, self::TRANSCRIPTION_MODEL);
+	}
+
+	public function testImageExtraParamsAreSentInTheRequestBody(): void {
+		$service = $this->addService([
+			'url' => self::IMAGE_BASE,
+			'api_key' => self::APIKEY_IMAGE,
+			'image_models' => [self::IMAGE_MODEL],
+			'image_extra_params' => '{"quality": "hd", "moderation": "low"}',
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn(json_encode(['data' => [['b64_json' => base64_encode('image')]]]));
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::IMAGE_BASE . '/images/generations',
+			$this->callback(function (array $options): bool {
+				$body = json_decode($options['body'], true);
+				$this->assertSame('hd', $body['quality']);
+				$this->assertSame('low', $body['moderation']);
+				$this->assertSame('a tree', $body['prompt']);
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$this->openAiApiService->requestImageCreation(self::TEST_USER1, $service, 'a tree', self::IMAGE_MODEL);
+	}
+
+	public function testImageEditExtraParamsDoNotCollideWithUploads(): void {
+		$service = $this->addService([
+			'url' => self::IMAGE_BASE,
+			'api_key' => self::APIKEY_IMAGE,
+			'image_models' => [self::IMAGE_MODEL],
+			'image_extra_params' => '{"image": ["https://example.com/reference.png"], "output_format": "png"}',
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn(json_encode(['data' => [['b64_json' => base64_encode('image')]]]));
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::IMAGE_BASE . '/images/edits',
+			$this->callback(function (array $options): bool {
+				// the "image" extra list must not produce text image[] parts:
+				// the only image[] part is the user upload
+				$imageParts = array_values(array_filter($options['multipart'], fn (array $part) => $part['name'] === 'image[]'));
+				$this->assertCount(1, $imageParts);
+				$this->assertSame('image_0.png', $imageParts[0]['filename']);
+				$this->assertContains(['name' => 'output_format', 'contents' => 'png'], $options['multipart']);
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$this->openAiApiService->requestImageEdit(
+			self::TEST_USER1,
+			$service,
+			'make it blue',
+			[['content' => 'imagedata', 'mimeType' => 'image/png']],
+			self::IMAGE_MODEL,
+		);
+	}
+
+	public function testSpeechExtraParamsAreSentInTheRequestBody(): void {
+		$service = $this->addService([
+			'url' => self::SPEECH_BASE,
+			'api_key' => self::APIKEY_SPEECH,
+			'tts_models' => [self::SPEECH_MODEL],
+			'tts_extra_params' => '{"voice_settings": {"stability": 0.5}}',
+		]);
+
+		$responseAudio = 'binaryaudio';
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('audio/mpeg');
+		$iResponse->method('getBody')->willReturn($responseAudio);
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::SPEECH_BASE . '/audio/speech',
+			$this->callback(function (array $options): bool {
+				$body = json_decode($options['body'], true);
+				$this->assertSame(['stability' => 0.5], $body['voice_settings']);
+				$this->assertSame('alloy', $body['voice']);
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$result = $this->openAiApiService->requestSpeechCreation(self::TEST_USER1, $service, 'say it', self::SPEECH_MODEL, Application::DEFAULT_SPEECH_VOICE);
+		$this->assertSame(['body' => $responseAudio, 'content-type' => 'audio/mpeg'], $result);
+	}
+
+	public function testMalformedModalityExtraParamsAreRejected(): void {
+		foreach (['image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+			try {
+				$this->addService(['url' => self::SPEECH_BASE, $key => 'not json']);
+				$this->fail($key . ': malformed JSON should be rejected');
+			} catch (\Exception $e) {
+				$this->assertSame($key . ' must be a JSON object', $e->getMessage());
+			}
+		}
+	}
+
+	public function testStreamingExtraParamsAreRejected(): void {
+		foreach (['image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+			foreach (['{"stream": true}', '{"stream_format": "sse"}'] as $extraParams) {
+				try {
+					$this->addService(['url' => self::SPEECH_BASE, $key => $extraParams]);
+					$this->fail($key . ': streaming should be rejected');
+				} catch (\Exception $e) {
+					$this->assertSame($key . ' cannot enable streaming: this endpoint does not support streamed responses', $e->getMessage());
+				}
+			}
+		}
+	}
+
 	public function testProvidersOfDifferentServicesHaveDifferentIds(): void {
 		$first = $this->addService(['url' => self::IMAGE_BASE, 'image_models' => [self::IMAGE_MODEL]]);
 		$second = $this->addService(['url' => self::SPEECH_BASE, 'image_models' => [self::IMAGE_MODEL]]);
