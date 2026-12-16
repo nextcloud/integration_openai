@@ -12,10 +12,9 @@ use DateTime;
 use Exception;
 use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\AuditLog\Operation;
+use OCP\Config\IUserConfig;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
-use OCP\IConfig;
-use OCP\PreConditionNotMetException;
 
 /**
  * Instance-wide settings of the app.
@@ -36,7 +35,7 @@ class OpenAiSettingsService {
 	];
 
 	public function __construct(
-		private IConfig $config,
+		private IUserConfig $userConfig,
 		private IAppConfig $appConfig,
 		private IEventDispatcher $eventDispatcher,
 	) {
@@ -143,7 +142,10 @@ class OpenAiSettingsService {
 	 * @return string
 	 */
 	public function getUserSTTLanguage(?string $userId): string {
-		return $this->config->getUserValue($userId, Application::APP_ID, 'stt_language', 'detect_language');
+		if ($userId === null || $userId === '') {
+			return 'detect_language';
+		}
+		return $this->userConfig->getValueString($userId, Application::APP_ID, 'stt_language', 'detect_language', lazy: true);
 	}
 
 	/**
@@ -224,10 +226,9 @@ class OpenAiSettingsService {
 	/**
 	 * @param string $userId
 	 * @param string $language
-	 * @throws PreConditionNotMetException
 	 */
 	public function setUserSTTLanguage(string $userId, string $language): void {
-		$this->config->setUserValue($userId, Application::APP_ID, 'stt_language', $language);
+		$this->userConfig->setValueString($userId, Application::APP_ID, 'stt_language', $language, lazy: true);
 	}
 
 	/**

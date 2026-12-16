@@ -14,12 +14,12 @@ use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
 use OCP\BackgroundJob\IJobList;
+use OCP\Config\IUserConfig;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\DB\Types;
 use OCP\Exceptions\AppConfigUnknownKeyException;
 use OCP\IAppConfig;
-use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
 use OCP\Migration\SimpleMigrationStep;
@@ -115,7 +115,7 @@ class Version060000Date20260908120000 extends SimpleMigrationStep {
 
 	public function __construct(
 		private IAppConfig $appConfig,
-		private IConfig $config,
+		private IUserConfig $userConfig,
 		private IDBConnection $db,
 		private IJobList $jobList,
 		private ServicesService $servicesService,
@@ -347,15 +347,16 @@ class Version060000Date20260908120000 extends SimpleMigrationStep {
 			if (!is_string($row['configvalue']) || $row['configvalue'] === '') {
 				continue;
 			}
-			// the values are encrypted the same way as the new ones, so they can
-			// be moved over as they are
-			$this->config->setUserValue(
+			// the values keep their stored form here; a later migration only
+			// rewrites the rows as lazy
+			$this->userConfig->setValueString(
 				(string)$row['userid'],
 				Application::APP_ID,
 				'service_' . $serviceId . '_' . $row['configkey'],
 				$row['configvalue'],
+				lazy: true,
 			);
-			$this->config->deleteUserValue((string)$row['userid'], Application::APP_ID, (string)$row['configkey']);
+			$this->userConfig->deleteUserConfig((string)$row['userid'], Application::APP_ID, (string)$row['configkey']);
 		}
 		$result->closeCursor();
 	}

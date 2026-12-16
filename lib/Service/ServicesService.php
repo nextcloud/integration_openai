@@ -14,12 +14,10 @@ use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\AuditLog\Operation;
 use OCA\OpenAi\Db\QuotaRuleMapper;
 use OCA\OpenAi\Db\QuotaUserMapper;
-use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\Config\IUserConfig;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
 use OCP\ICacheFactory;
-use OCP\IConfig;
-use OCP\IDBConnection;
 use OCP\Security\ICrypto;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -50,11 +48,10 @@ class ServicesService {
 	private ?array $servicesCache = null;
 
 	public function __construct(
-		private IConfig $config,
+		private IUserConfig $userConfig,
 		private IAppConfig $appConfig,
 		private ICacheFactory $cacheFactory,
 		private ICrypto $crypto,
-		private IDBConnection $db,
 		private LoggerInterface $logger,
 		private QuotaRuleMapper $quotaRuleMapper,
 		private QuotaUserMapper $quotaUserMapper,
@@ -242,22 +239,9 @@ class ServicesService {
 	 * in, and the cleanup job prunes it with the rest of the usage history.
 	 */
 	private function deleteAllUserCredentials(string $id): void {
-		$keys = array_map(
-			fn (string $key) => $this->userKey($id, $key),
-			['api_key', 'basic_user', 'basic_password'],
-		);
 		try {
-			$qb = $this->db->getQueryBuilder();
-			$qb->select('userid', 'configkey')
-				->from('preferences')
-				->where($qb->expr()->eq('appid', $qb->createNamedParameter(Application::APP_ID, IQueryBuilder::PARAM_STR)))
-				->andWhere($qb->expr()->in('configkey', $qb->createNamedParameter($keys, IQueryBuilder::PARAM_STR_ARRAY)));
-			$result = $qb->executeQuery();
-			$rows = $result->fetchAll();
-			$result->closeCursor();
-			foreach ($rows as $row) {
-				// through IConfig, so its user value cache stays coherent
-				$this->config->deleteUserValue((string)$row['userid'], Application::APP_ID, (string)$row['configkey']);
+			foreach (['api_key', 'basic_user', 'basic_password'] as $key) {
+				$this->userConfig->deleteKey(Application::APP_ID, $this->userKey($id, $key));
 			}
 		} catch (Throwable $e) {
 			$this->logger->warning(
@@ -336,7 +320,7 @@ class ServicesService {
 	}
 
 	public function getUserBasicUser(string $userId, string $serviceId): string {
-		return $this->config->getUserValue($userId, Application::APP_ID, $this->userKey($serviceId, 'basic_user'));
+		return $this->userConfig->getValueString($userId, Application::APP_ID, $this->userKey($serviceId, 'basic_user'), lazy: true);
 	}
 
 	public function getUserBasicPassword(string $userId, string $serviceId): string {
@@ -381,14 +365,14 @@ class ServicesService {
 			}
 			$configKey = $this->userKey($serviceId, $key);
 			if ($value === '') {
-				$this->config->deleteUserValue($userId, Application::APP_ID, $configKey);
+				$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $configKey);
 				continue;
 			}
-			if ($key === 'basic_user') {
-				$this->config->setUserValue($userId, Application::APP_ID, $configKey, $value);
-			} else {
-				$this->config->setUserValue($userId, Application::APP_ID, $configKey, $this->crypto->encrypt($value));
-			}
+			$this->userConfig->setValueString(
+				$userId, Application::APP_ID, $configKey,
+				$key === 'basic_user' ? $value : $this->crypto->encrypt($value),
+				lazy: true,
+			);
 		}
 		$this->eventDispatcher->dispatchTyped(Operation::UserCredentialsUpdated->event('User %s updated their credentials for OpenAI service %s', [
 			'userId' => $userId,
@@ -484,8 +468,9 @@ class ServicesService {
 	}
 
 	private function getUserSecret(string $userId, string $serviceId, string $key): string {
-		$stored = $this->config->getUserValue($userId, Application::APP_ID, $this->userKey($serviceId, $key));
-		return $this->decrypt($stored);
+		return $this->decrypt(
+			$this->userConfig->getValueString($userId, Application::APP_ID, $this->userKey($serviceId, $key), lazy: true)
+		);
 	}
 
 	private function decrypt(mixed $value): string {
