@@ -960,11 +960,17 @@ class OpenAiAPIService {
 		if ($language === 'default') {
 			$language = $this->openAiSettingsService->getUserSTTLanguage($userId);
 		}
-		if ($language !== 'detect_language') {
+		$extraParams = $service->getSttExtraParamsArray();
+		if ($language === 'detect_language') {
+			// language detection is expressed by the absence of the field, so
+			// the extra parameters must not pin it to a fixed value
+			unset($extraParams['language']);
+		} else {
 			$params['language'] = $language;
 		}
 		$endpoint = $translate ? 'audio/translations' : 'audio/transcriptions';
 		$contentType = 'multipart/form-data';
+		$params = self::mergeExtraMultipartParams($params, $extraParams);
 
 		$response = $this->request($userId, $service, $endpoint, $params, 'POST', $contentType);
 
@@ -1055,6 +1061,7 @@ class OpenAiAPIService {
 		if ($modelParam !== null) {
 			$params['model'] = $modelParam;
 		}
+		$params = self::mergeExtraParams($params, $service->getImageExtraParamsArray());
 
 		$apiResponse = $this->request($userId, $service, 'images/generations', $params, 'POST');
 
@@ -1194,6 +1201,7 @@ class OpenAiAPIService {
 				],
 			];
 		}
+		$params = self::mergeExtraMultipartParams($params, $service->getImageExtraParamsArray());
 
 		return $this->request($userId, $service, 'images/edits', $params, 'POST', 'multipart/form-data');
 	}
@@ -1231,6 +1239,7 @@ class OpenAiAPIService {
 		if ($model !== null) {
 			$params['model'] = $model;
 		}
+		$params = self::mergeExtraMultipartParams($params, $service->getImageExtraParamsArray());
 
 		return $this->request($userId, $service, 'images/edits', $params, 'POST', 'multipart/form-data');
 	}
@@ -1269,6 +1278,7 @@ class OpenAiAPIService {
 		if ($model !== null) {
 			$params['model'] = $model;
 		}
+		$params = self::mergeExtraParams($params, $service->getImageExtraParamsArray());
 
 		return $this->request($userId, $service, 'images', $params, 'POST');
 	}
@@ -1302,6 +1312,7 @@ class OpenAiAPIService {
 		if ($model !== null) {
 			$params['model'] = $model;
 		}
+		$params = self::mergeExtraParams($params, $service->getImageExtraParamsArray());
 
 		return $this->request($userId, $service, 'images/generations', $params, 'POST');
 	}
@@ -1364,6 +1375,7 @@ class OpenAiAPIService {
 		if (!$service->isUsingMistral()) {
 			$params['speed'] = $speed;
 		}
+		$params = self::mergeExtraParams($params, $service->getTtsExtraParamsArray());
 
 		$apiResponse = $this->request($userId, $service, 'audio/speech', $params, 'POST');
 
@@ -1683,6 +1695,61 @@ class OpenAiAPIService {
 	 * @param array<string, mixed> $params
 	 * @return bool false if one of the streams cannot be rewound
 	 */
+	/**
+	 * Extra parameters configured on a service, merged under the request
+	 * parameters so a value the code sets is never overridden by the admin.
+	 *
+	 * @param array<string, mixed> $params
+	 * @param array<string, mixed>|null $extraParams
+	 * @return array<string, mixed>
+	 */
+	private static function mergeExtraParams(array $params, ?array $extraParams): array {
+		return $extraParams === null ? $params : array_merge($extraParams, $params);
+	}
+
+	/**
+	 * Multipart form fields cannot carry nested values, so the extra parameters
+	 * are flattened before being merged: lists become repeated "key[]" parts
+	 * (the convention used by the OpenAI SDK for e.g. timestamp_granularities),
+	 * other non-scalar values become a JSON string.
+	 *
+	 * @param array<string, mixed> $params
+	 * @param array<string, mixed>|null $extraParams
+	 * @return array<int|string, mixed>
+	 */
+	private static function mergeExtraMultipartParams(array $params, ?array $extraParams): array {
+		// part names already used by the built-in upload descriptors (e.g.
+		// "image[]" for image edits) are reserved and cannot be reused by the
+		// extra parameters, which would send text where files are expected
+		$reservedNames = [];
+		foreach ($params as $value) {
+			if (is_array($value) && isset($value['name']) && is_string($value['name'])) {
+				$reservedNames[$value['name']] = true;
+			}
+		}
+		$parts = [];
+		foreach ($extraParams ?? [] as $key => $value) {
+			if (is_array($value) && array_is_list($value)) {
+				if (isset($reservedNames[$key . '[]'])) {
+					continue;
+				}
+				foreach ($value as $item) {
+					$parts[] = ['name' => $key . '[]', 'contents' => is_scalar($item) ? (string)$item : (string)json_encode($item)];
+				}
+				continue;
+			}
+			if (isset($reservedNames[$key])) {
+				continue;
+			}
+			$parts[$key] = match (true) {
+				is_bool($value) => $value ? 'true' : 'false',
+				is_scalar($value) => (string)$value,
+				default => (string)json_encode($value),
+			};
+		}
+		return array_merge($parts, $params);
+	}
+
 	public static function rewindUploadStreams(array $params): bool {
 		foreach ($params as $value) {
 			if (is_array($value) && ($value['contents'] ?? null) instanceof StreamInterface) {
