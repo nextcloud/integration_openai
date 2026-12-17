@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\OpenAi\Service;
 
 use OCA\OpenAi\AppInfo\Application;
+use OCP\ICache;
 use OCP\ICacheFactory;
 use Psr\Log\LoggerInterface;
 
@@ -143,7 +144,7 @@ class TranslateService {
 			if ($preferStreaming && $reportOutput !== null) {
 				$reportOutput($translation);
 			}
-			$cache->set($cacheKey, $decodedCompletion['translation']);
+			$cache->set($cacheKey, $decodedCompletion['translation'], ICache::DEFAULT_TTL);
 		}
 		return $translation;
 	}
