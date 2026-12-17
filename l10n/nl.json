@@ -341,7 +341,7 @@
     "Rules can be set for specific groups or users. These rules will override the global quota settings." : "Je kunt regels instellen voor specifieke groepen of gebruikers. Deze regels overschrijven de algemene quotuminstellingen.",
     "Only the rule with the highest priority is active if multiple rules match." : "Als meerdere regels van toepassing zijn, is alleen de regel met de hoogste prioriteit actief.",
     "Hide override config for {aiTask}" : "Afwijkende configuratie voor {aiTask} verbergen",
-    "Show override config for {aiTask}" : "Afwijkende configuratie voor {aiTask} tonen",
+    "Show override config for {aiTask}" : "Afwijkende configuratie voor {aiTask} weergeven",
     "Service url overridden for {task} to {url}" : "URL van de dienst voor {task} gewijzigd in {url}",
     "Service URL override" : "Afwijkende URL van de dienst",
     "With the current configuration, the target URL used to get the models for {aiTask} is:" : "Met de huidige configuratie is de doel-URL voor het ophalen van de modellen voor {aiTask}:"
