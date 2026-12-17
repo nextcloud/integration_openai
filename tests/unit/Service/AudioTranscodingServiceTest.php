@@ -284,6 +284,21 @@ class AudioTranscodingServiceTest extends TestCase {
 		}
 	}
 
+	public function testLastChunkAboveMinimumIsKept(): void {
+		$service = $this->createServiceWithFakeFfmpeg(
+			'printf "chunk000.mp3,0.000000,10.008000\nchunk001.mp3,10.008000,20.016000\nchunk002.mp3,20.016000,20.516000\n" > "$dir/chunks.csv"; '
+			. 'printf first > "$dir/chunk000.mp3"; printf second > "$dir/chunk001.mp3"; printf tail > "$dir/chunk002.mp3"',
+		);
+
+		$chunks = $this->prepare($this->createFile('video/mp4', 'mp4 bytes', 'clip.mp4'), $service, 10);
+
+		$this->assertSame([
+			['content' => 'first', 'extension' => 'mp3', 'offset' => 0.0],
+			['content' => 'second', 'extension' => 'mp3', 'offset' => 10.008],
+			['content' => 'tail', 'extension' => 'mp3', 'offset' => 20.016],
+		], $chunks);
+	}
+
 	public function testShortAudioInASingleChunkIsKept(): void {
 		$service = $this->createServiceWithFakeFfmpeg(
 			'printf "chunk000.mp3,0.000000,0.500000\n" > "$dir/chunks.csv"; printf short > "$dir/chunk000.mp3"',
