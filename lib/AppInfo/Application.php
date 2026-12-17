@@ -8,6 +8,7 @@
 namespace OCA\OpenAi\AppInfo;
 
 use OCA\OpenAi\Capabilities;
+use OCA\OpenAi\ConfigLexicon;
 use OCA\OpenAi\Listener\TaskProcessingProviderListener;
 use OCA\OpenAi\Notification\Notifier;
 use OCA\OpenAi\TaskProcessing\ImageToImageTaskType;
@@ -86,6 +87,7 @@ class Application extends App implements IBootstrap {
 
 		$context->registerCapability(Capabilities::class);
 		$context->registerNotifierService(Notifier::class);
+		$context->registerConfigLexicon(ConfigLexicon::class);
 	}
 
 	public function boot(IBootContext $context): void {

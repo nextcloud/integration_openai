@@ -21,12 +21,11 @@ use OCA\OpenAi\Service\OpenAiSettingsService;
 use OCA\OpenAi\Service\QuotaRuleService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
+use OCP\Config\IUserConfig;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
 use OCP\ICache;
 use OCP\ICacheFactory;
-use OCP\IConfig;
-use OCP\IDBConnection;
 use OCP\IGroupManager;
 use OCP\IL10N;
 use OCP\IRequest;
@@ -62,7 +61,7 @@ class AuditLoggingTest extends TestCase {
 		}
 	}
 
-	private function servicesService(string $stored = '[]', ?IConfig $config = null): ServicesService {
+	private function servicesService(string $stored = '[]', ?IUserConfig $userConfig = null): ServicesService {
 		$appConfig = $this->createMock(IAppConfig::class);
 		$appConfig->method('getValueString')->willReturnCallback(function () use (&$stored): string {
 			return $stored;
@@ -79,11 +78,10 @@ class AuditLoggingTest extends TestCase {
 		$quotaRuleMapper = $this->createMock(QuotaRuleMapper::class);
 		$quotaRuleMapper->method('getRulesOfService')->willReturn([]);
 		return new ServicesService(
-			$config ?? $this->createMock(IConfig::class),
+			$userConfig ?? $this->createMock(IUserConfig::class),
 			$appConfig,
 			$cacheFactory,
 			$crypto,
-			$this->createMock(IDBConnection::class),
 			$this->createMock(LoggerInterface::class),
 			$quotaRuleMapper,
 			$this->createMock(QuotaUserMapper::class),
@@ -302,7 +300,7 @@ class AuditLoggingTest extends TestCase {
 	}
 
 	public function testAdminConfigUpdated(): void {
-		$service = new OpenAiSettingsService($this->createMock(IConfig::class), $this->createMock(IAppConfig::class), $this->eventDispatcher);
+		$service = new OpenAiSettingsService($this->createMock(IUserConfig::class), $this->createMock(IAppConfig::class), $this->eventDispatcher);
 
 		$service->setAdminConfig(['usage_storage_time' => 30]);
 
