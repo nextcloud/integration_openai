@@ -33,13 +33,13 @@ use OCP\Http\Client\IClient;
 use OCP\Http\Client\IClientService;
 use OCP\IAppConfig;
 use OCP\ICacheFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 use Test\Util\User\Dummy;
 
-/**
- * @group DB
- */
+#[Group('DB')]
 class MultiServiceTest extends TestCase {
 	public const APP_NAME = 'integration_openai';
 	public const TEST_USER1 = 'testuser';
@@ -454,9 +454,7 @@ class MultiServiceTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider audioToTextProvider
-	 */
+	#[DataProvider('audioToTextProvider')]
 	public function testAudioToTextProvider(string $inputSpeech, string $fileName, string $expectedUploadName): void {
 		$service = $this->addService([
 			'url' => self::TRANSCRIPTION_BASE,
@@ -528,10 +526,10 @@ class MultiServiceTest extends TestCase {
 	}
 
 	/**
-	 * @dataProvider chunkedTranscriptionProvider
 	 * @param array{string, string} $firstResponse content type and body
 	 * @param array{string, string} $secondResponse content type and body
 	 */
+	#[DataProvider('chunkedTranscriptionProvider')]
 	public function testChunkedTranscriptionIsMerged(string $format, array $firstResponse, array $secondResponse, string $expected): void {
 		$service = $this->addService([
 			'url' => self::TRANSCRIPTION_BASE,

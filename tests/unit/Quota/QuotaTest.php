@@ -32,6 +32,7 @@ use OCP\ICacheFactory;
 use OCP\IL10N;
 use OCP\IUserManager;
 use OCP\Notification\IManager;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
@@ -39,9 +40,7 @@ use Test\TestCase;
 use Test\Util\User\Dummy;
 use Throwable;
 
-/**
- * @group DB
- */
+#[Group('DB')]
 class QuotaTest extends TestCase {
 	public const APP_NAME = 'integration_openai';
 	public const TEST_USER1 = 'testuser1';
@@ -152,7 +151,7 @@ class QuotaTest extends TestCase {
 		$this->cacheFactory->method('createLocal')->willReturn($cache);
 		$key = 'quota_exceeded_' . self::TEST_USER1 . '_' . Application::QUOTA_TYPE_TEXT . '_' . $this->service->getId();
 
-		$cache->expects($this->any())->method('get')->with($key)->willReturn($this->onConsecutiveCalls(null, true, true));
+		$cache->expects($this->any())->method('get')->with($key)->willReturnOnConsecutiveCalls(null, true, true);
 		$cache->expects($this->once())->method('set')->with($key, true, 3600);
 
 		$this->notificationManager->expects($this->once())->method('notify');

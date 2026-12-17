@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\OpenAi\Tests\Unit\Service;
 
 use OCA\OpenAi\Service\FileFormatDetector;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class FileFormatDetectorTest extends TestCase {
@@ -24,9 +25,7 @@ class FileFormatDetectorTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider imageProvider
-	 */
+	#[DataProvider('imageProvider')]
 	public function testGetImageExtension(string $data, string $expected): void {
 		$this->assertSame($expected, FileFormatDetector::getImageExtension($data));
 	}
@@ -50,9 +49,7 @@ class FileFormatDetectorTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider audioProvider
-	 */
+	#[DataProvider('audioProvider')]
 	public function testGetAudioExtension(string $data, string $expected): void {
 		$this->assertSame($expected, FileFormatDetector::getAudioExtension($data));
 	}
