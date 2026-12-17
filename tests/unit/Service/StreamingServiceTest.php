@@ -12,6 +12,7 @@ namespace OCA\OpenAi\Tests\Unit\Service;
 use OCA\OpenAi\Service\ContentChunkParserService;
 use OCA\OpenAi\Service\StreamingService;
 use OCP\IL10N;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class StreamingServiceTest extends TestCase {
@@ -109,9 +110,7 @@ class StreamingServiceTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider contentArrayWithoutTextProvider
-	 */
+	#[DataProvider('contentArrayWithoutTextProvider')]
 	public function testContentArrayWithoutTextFallsBackToMessageContent(string $deltaContent): void {
 		$body = fopen('php://temp', 'r+');
 		$this->assertIsResource($body);

@@ -27,12 +27,11 @@ use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
 use OCP\Security\ICrypto;
+use PHPUnit\Framework\Attributes\Group;
 use Test\TestCase;
 use Test\Util\User\Dummy;
 
-/**
- * @group DB
- */
+#[Group('DB')]
 class UserConfigTest extends TestCase {
 	private const TEST_USER = 'ucfg_test_user';
 	private const TEST_USER2 = 'ucfg_test_user2';

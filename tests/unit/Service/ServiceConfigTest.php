@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\OpenAi\Tests\Unit\Service;
 
 use OCA\OpenAi\Service\ServiceConfig;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class ServiceConfigTest extends TestCase {
@@ -26,9 +27,7 @@ class ServiceConfigTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider transcriptionChunkProvider
-	 */
+	#[DataProvider('transcriptionChunkProvider')]
 	public function testTranscriptionChunkSecondsDependOnTheService(string $url, int $expected): void {
 		$service = new ServiceConfig('s1', url: $url);
 
@@ -47,9 +46,7 @@ class ServiceConfigTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider transcriptionUploadLimitProvider
-	 */
+	#[DataProvider('transcriptionUploadLimitProvider')]
 	public function testTranscriptionUploadLimitDependsOnTheService(string $url, ?int $expected): void {
 		$service = new ServiceConfig('s1', url: $url);
 

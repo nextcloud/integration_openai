@@ -18,6 +18,7 @@ use OCP\IConfig;
 use OCP\IL10N;
 use OCP\ITempManager;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -164,9 +165,7 @@ class AudioTranscodingServiceTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider unconvertedWithoutFfmpegProvider
-	 */
+	#[DataProvider('unconvertedWithoutFfmpegProvider')]
 	public function testFileIsSentUnconvertedWithoutFfmpeg(string $mimeType, string $content, string $name, ?int $size, string $expectedExtension): void {
 		$this->binaryFinder->method('findBinaryPath')->with('ffmpeg')->willReturn(false);
 		$file = $this->createFile($mimeType, $content, $name, $size);
@@ -235,9 +234,7 @@ class AudioTranscodingServiceTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider smallAudioProvider
-	 */
+	#[DataProvider('smallAudioProvider')]
 	public function testSmallAudioIsConvertedWithFfmpeg(string $mimeType, string $content, string $name): void {
 		$service = $this->createServiceWithFakeFfmpeg(
 			'printf "chunk000.mp3,0.000000,1.000000\n" > "$dir/chunks.csv"; printf converted > "$dir/chunk000.mp3"',
@@ -321,9 +318,7 @@ class AudioTranscodingServiceTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider failedConversionProvider
-	 */
+	#[DataProvider('failedConversionProvider')]
 	public function testFailedConversionFallsBackToTheOriginal(string $script, string $expectedReason): void {
 		$service = $this->createServiceWithFakeFfmpeg($script);
 		$this->logger->expects($this->exactly(2))->method('warning')->with($this->stringContains($expectedReason));
