@@ -1752,8 +1752,11 @@ class OpenAiAPIService {
 					$completions['messages'][] = $this->contentChunkParserService->contentChunksToText($choice['message']['content']);
 				}
 			}
-			if (isset($choice['message']['reasoning_content']) && is_string($choice['message']['reasoning_content'])) {
-				$completions['reasoning_messages'][] = $choice['message']['reasoning_content'];
+			// Some providers (vLLM, IONOS) return the reasoning in a
+			// 'reasoning' field instead of 'reasoning_content'.
+			$reasoningContent = $choice['message']['reasoning_content'] ?? $choice['message']['reasoning'] ?? null;
+			if (is_string($reasoningContent)) {
+				$completions['reasoning_messages'][] = $reasoningContent;
 			}
 			if (isset($choice['message']['audio'], $choice['message']['audio']['data']) && is_string($choice['message']['audio']['data'])) {
 				$completions['audio_messages'][] = $choice['message'];

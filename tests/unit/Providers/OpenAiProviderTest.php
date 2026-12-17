@@ -265,6 +265,68 @@ class OpenAiProviderTest extends TestCase {
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 	}
 
+	/**
+	 * vLLM and IONOS return the reasoning in a 'reasoning' message field
+	 * instead of 'reasoning_content'
+	 */
+	public function testFreePromptProviderReadsReasoningField(): void {
+		$freePromptProvider = new TextToTextProvider(
+			$this->openAiApiService,
+			$this->createMock(\OCP\IL10N::class),
+			$this->service,
+			self::TEXT_MODEL,
+		);
+
+		$prompt = 'This is a test prompt';
+
+		$response = '{
+			"id": "chatcmpl-123",
+			"object": "chat.completion",
+			"created": 1677652288,
+			"model": "gpt-3.5-turbo-0613",
+			"system_fingerprint": "fp_44709d6fcb",
+			"choices": [
+			  {
+				"index": 0,
+				"message": {
+				  "role": "assistant",
+				  "content": "This is a test response.",
+				  "reasoning": "Because reasons."
+				},
+				"finish_reason": "stop"
+			  }
+			],
+			"usage": {
+			  "prompt_tokens": 9,
+			  "completion_tokens": 12,
+			  "total_tokens": 21
+			}
+		  }';
+
+		$url = self::OPENAI_API_BASE . 'chat/completions';
+		$options = ['timeout' => Application::OPENAI_DEFAULT_REQUEST_TIMEOUT, 'headers' => ['User-Agent' => Application::USER_AGENT, 'Authorization' => self::AUTHORIZATION_HEADER, 'Content-Type' => 'application/json']];
+		$options['body'] = json_encode([
+			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
+			'messages' => [['role' => 'user', 'content' => $prompt]],
+			'stream' => false,
+			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
+			'user' => self::TEST_USER1,
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn($response);
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+
+		$this->iClient->expects($this->once())->method('post')->with($url, $options)->willReturn($iResponse);
+
+		$result = $freePromptProvider->process(self::TEST_USER1, ['input' => $prompt], fn () => true, new SynchronousProviderOptions(preferStreaming: false));
+		$this->assertEquals('This is a test response.', $result['output']);
+		$this->assertEquals('Because reasons.', $result['reasoning']);
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
 	public function testCreateStreamedChatCompletionReturnsStructuredChatResult(): void {
 		$stream = fopen('php://temp', 'r+');
 		if ($stream === false) {
@@ -325,6 +387,69 @@ class OpenAiProviderTest extends TestCase {
 		fwrite($stream, "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Thinking... \"}}]}\n\n");
 		fwrite($stream, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Answer \"}}]}\n\n");
 		fwrite($stream, "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"done.\",\"content\":\"ready\"},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":21}}\n\n");
+		fwrite($stream, "data: [DONE]\n\n");
+		rewind($stream);
+
+		$url = self::OPENAI_API_BASE . 'chat/completions';
+		$options = ['timeout' => Application::OPENAI_DEFAULT_REQUEST_TIMEOUT, 'headers' => ['User-Agent' => Application::USER_AGENT, 'Authorization' => self::AUTHORIZATION_HEADER, 'Content-Type' => 'application/json', 'Accept' => 'text/event-stream'], 'stream' => true, 'version' => '1.1', 'curl' => [\CURLOPT_HTTP_VERSION => \CURL_HTTP_VERSION_1_1]];
+		$options['body'] = json_encode([
+			'model' => Application::DEFAULT_COMPLETION_MODEL_ID,
+			'messages' => [['role' => 'user', 'content' => 'This is a test prompt']],
+			'stream' => true,
+			'max_completion_tokens' => Application::DEFAULT_MAX_NUM_OF_TOKENS,
+			'user' => self::TEST_USER1,
+			'stream_options' => ['include_usage' => true],
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn($stream);
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$iResponse->method('getHeader')->willReturnMap([
+			['Content-Type', 'text/event-stream'],
+		]);
+
+		$this->iClient->expects($this->once())->method('post')->with($url, $options)->willReturn($iResponse);
+
+		$generator = $this->openAiApiService->createStreamedChatCompletion(
+			self::TEST_USER1,
+			$this->service,
+			Application::DEFAULT_MODEL_ID,
+			'This is a test prompt',
+		);
+		$chunks = iterator_to_array($generator, false);
+
+		$this->assertSame([
+			['kind' => 'reasoning_content', 'text' => 'Thinking... ', 'index' => 0],
+			['kind' => 'content', 'text' => 'Answer ', 'index' => 0],
+			['kind' => 'content', 'text' => 'ready', 'index' => 0],
+			['kind' => 'reasoning_content', 'text' => 'done.', 'index' => 0],
+		], $chunks);
+		$this->assertSame([
+			'messages' => ['Answer ready'],
+			'reasoning_messages' => ['Thinking... done.'],
+			'tool_calls' => [],
+			'audio_messages' => [],
+			'images' => [],
+		], $generator->getReturn());
+
+		$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_TEXT);
+		$this->assertEquals(21, $usage);
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	/**
+	 * vLLM and IONOS stream reasoning in a 'reasoning' delta field
+	 * instead of 'reasoning_content'
+	 */
+	public function testCreateStreamedChatCompletionReadsReasoningField(): void {
+		$stream = fopen('php://temp', 'r+');
+		if ($stream === false) {
+			throw new \RuntimeException('Could not open temp stream');
+		}
+
+		fwrite($stream, "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"Thinking... \"}}]}\n\n");
+		fwrite($stream, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Answer \"}}]}\n\n");
+		fwrite($stream, "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"done.\",\"content\":\"ready\"},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":21}}\n\n");
 		fwrite($stream, "data: [DONE]\n\n");
 		rewind($stream);
 

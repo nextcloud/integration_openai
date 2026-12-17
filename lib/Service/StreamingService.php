@@ -161,20 +161,26 @@ class StreamingService {
 				$partials[] = ['kind' => 'content', 'text' => $choice['message']['content'], 'index' => $index];
 			}
 
-			if (isset($choice['delta']['reasoning_content']) && is_string($choice['delta']['reasoning_content']) && $choice['delta']['reasoning_content'] !== '') {
-				$choices[$index]['message']['reasoning_content'] = ($choices[$index]['message']['reasoning_content'] ?? '') . $choice['delta']['reasoning_content'];
+			// Some providers (vLLM, IONOS) return the reasoning in a
+			// 'reasoning' field instead of 'reasoning_content'.
+			$deltaReasoning = $choice['delta']['reasoning_content'] ?? $choice['delta']['reasoning'] ?? null;
+			if (is_string($deltaReasoning) && $deltaReasoning !== '') {
+				$choices[$index]['message']['reasoning_content'] = ($choices[$index]['message']['reasoning_content'] ?? '') . $deltaReasoning;
 				$partials[] = [
 					'kind' => 'reasoning_content',
-					'text' => $choice['delta']['reasoning_content'],
+					'text' => $deltaReasoning,
 					'index' => $index,
 				];
-			} elseif (isset($choice['message']['reasoning_content']) && is_string($choice['message']['reasoning_content']) && $choice['message']['reasoning_content'] !== '') {
-				$choices[$index]['message']['reasoning_content'] = $choice['message']['reasoning_content'];
-				$partials[] = [
-					'kind' => 'reasoning_content',
-					'text' => $choice['message']['reasoning_content'],
-					'index' => $index,
-				];
+			} else {
+				$messageReasoning = $choice['message']['reasoning_content'] ?? $choice['message']['reasoning'] ?? null;
+				if (is_string($messageReasoning) && $messageReasoning !== '') {
+					$choices[$index]['message']['reasoning_content'] = $messageReasoning;
+					$partials[] = [
+						'kind' => 'reasoning_content',
+						'text' => $messageReasoning,
+						'index' => $index,
+					];
+				}
 			}
 
 			if (isset($choice['delta']['audio']) && is_array($choice['delta']['audio'])) {
