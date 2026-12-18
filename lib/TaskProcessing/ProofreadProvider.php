@@ -14,7 +14,6 @@ use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\ISynchronousProvider;
 use OCP\TaskProcessing\ShapeDescriptor;
@@ -105,7 +104,7 @@ class ProofreadProvider implements ISynchronousProvider {
 		$startTime = time();
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new ProcessingException('Invalid prompt');
+			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->l->t('The supplied prompt is invalid'));
 		}
 		$textInput = $input['input'];
 		$strictness = 'standard';
@@ -138,19 +137,19 @@ class ProofreadProvider implements ISynchronousProvider {
 			} catch (UserFacingProcessingException $e) {
 				throw $e;
 			} catch (\Throwable $e) {
-				throw new ProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage());
+				throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 			}
 			if (count($completion) > 0) {
 				$result .= array_pop($completion);
 				$progress += $increase;
 				$running = $reportProgress($progress);
 				if (!$running) {
-					throw new ProcessingException('OpenAI/LocalAI task cancelled');
+					throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
 				}
 				continue;
 			}
 
-			throw new ProcessingException('No result in OpenAI/LocalAI response.');
+			throw new UserFacingProcessingException('No result in OpenAI/LocalAI response.', userFacingMessage: $this->l->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 		}
 		if (count($chunks) > 1) {
 			$systemPrompt = 'Repeat the proofread feedback list. Ensure that no information is lost, but also not duplicated. ';
@@ -165,7 +164,7 @@ class ProofreadProvider implements ISynchronousProvider {
 			} catch (UserFacingProcessingException $e) {
 				throw $e;
 			} catch (\Throwable $e) {
-				throw new ProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage());
+				throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 			}
 			if (count($completion) > 0) {
 				$result = array_pop($completion);

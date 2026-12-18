@@ -14,7 +14,6 @@ use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\ISynchronousProvider;
 use OCP\TaskProcessing\ShapeDescriptor;
@@ -120,7 +119,7 @@ class SummaryProvider implements ISynchronousProvider {
 		$startTime = time();
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new ProcessingException('Invalid prompt');
+			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->l->t('The supplied prompt is invalid'));
 		}
 		$prompt = $input['input'];
 
@@ -140,7 +139,7 @@ class SummaryProvider implements ISynchronousProvider {
 			$oldNumChunks = $newNumChunks;
 			$running = $reportProgress($progress);
 			if (!$running) {
-				throw new ProcessingException('OpenAI/LocalAI task cancelled');
+				throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
 			}
 
 			try {
@@ -179,7 +178,7 @@ class SummaryProvider implements ISynchronousProvider {
 						$progress += $increase;
 						$running = $reportProgress($progress);
 						if (!$running) {
-							throw new ProcessingException('OpenAI/LocalAI task cancelled');
+							throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
 						}
 					}
 				} else {
@@ -191,20 +190,20 @@ class SummaryProvider implements ISynchronousProvider {
 						$progress += $increase;
 						$running = $reportProgress($progress);
 						if (!$running) {
-							throw new ProcessingException('OpenAI/LocalAI task cancelled');
+							throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
 						}
 					}
 				}
 			} catch (UserFacingProcessingException $e) {
 				throw $e;
 			} catch (\Throwable $e) {
-				throw new ProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage());
+				throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 			}
 
 			// Each prompt chunk should return a non-empty array of completions, this will return false if at least one array is empty
 			$allPromptsHaveCompletions = array_reduce($completions, fn (bool $prev, array $next): bool => $prev && count($next), true);
 			if (!$allPromptsHaveCompletions) {
-				throw new ProcessingException('No result in OpenAI/LocalAI response.');
+				throw new UserFacingProcessingException('No result in OpenAI/LocalAI response.', userFacingMessage: $this->l->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 			}
 
 			// Take only one completion for each chunk and combine them into a single summary (which may be used as the next prompt)

@@ -15,7 +15,6 @@ use OCA\OpenAi\Service\ServiceConfig;
 use OCP\Files\File;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\ISynchronousProvider;
 use OCP\TaskProcessing\ShapeDescriptor;
@@ -94,12 +93,12 @@ class AudioToTextProvider implements ISynchronousProvider {
 
 	public function process(?string $userId, array $input, callable $reportProgress): array {
 		if (!isset($input['input']) || !$input['input'] instanceof File || !$input['input']->isReadable()) {
-			throw new ProcessingException('Invalid input file');
+			throw new UserFacingProcessingException('Invalid input file', userFacingMessage: $this->l->t('The supplied file input is invalid'));
 		}
 		$inputFile = $input['input'];
 		$language = $input['language'] ?? 'default';
 		if (!is_string($language)) {
-			throw new ProcessingException('Invalid language');
+			throw new UserFacingProcessingException('Invalid language', userFacingMessage: $this->l->t('The supplied language is invalid'));
 		}
 
 		$model = $this->model;
@@ -111,7 +110,7 @@ class AudioToTextProvider implements ISynchronousProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning('OpenAI\'s Whisper transcription failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ProcessingException('OpenAI\'s Whisper transcription failed with: ' . $e->getMessage());
+			throw new UserFacingProcessingException('OpenAI\'s Whisper transcription failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 	}
 }
