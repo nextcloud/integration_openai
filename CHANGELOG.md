@@ -8,6 +8,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [6.1.0] - 2026-12-22
+
+### Added
+
+- Log changes to services, credentials, quotas and settings to the admin audit log @AndyScherzinger [#490](https://github.com/nextcloud/integration_openai/pull/490)
+
+### Changed
+
+- Store user settings with the `IUserConfig` API. Existing values are migrated automatically @nonofr91 [#498](https://github.com/nextcloud/integration_openai/pull/498)
+- Update the bundled dependencies getid3, pdfparser and pel @dependabot [#509](https://github.com/nextcloud/integration_openai/pull/509) [#510](https://github.com/nextcloud/integration_openai/pull/510) [#511](https://github.com/nextcloud/integration_openai/pull/511)
+
+### Fixed
+
+- Only send the `n` parameter when more than one choice is requested, so models that reject it (e.g. gpt-6.2 and gpt-6.3) work again @ImagineNotChetng [#494](https://github.com/nextcloud/integration_openai/pull/494)
+- Stop dropping the tail of long texts when splitting them into chunks @nonofr91 [#479](https://github.com/nextcloud/integration_openai/pull/479)
+- Keep short audio tails down to 0.2s when transcribing chunked audio @nonofr91 [#499](https://github.com/nextcloud/integration_openai/pull/499)
+- Support Mistral speech generation @nonofr91 [#476](https://github.com/nextcloud/integration_openai/pull/476)
+- Expire cached translations after 24 hours on every cache backend, including Memcached @nonofr91 [#506](https://github.com/nextcloud/integration_openai/pull/506)
+- Fix a conflict with the Assistant app's bundled PDF parser @kyteinsky [#487](https://github.com/nextcloud/integration_openai/pull/487)
+- Avoid a deprecated database query builder call in a migration @julien-nc [#495](https://github.com/nextcloud/integration_openai/pull/495)
+
 ## [6.0.1] - 2026-12-09
 
 ### Fixed
