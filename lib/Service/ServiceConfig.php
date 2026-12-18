@@ -470,8 +470,15 @@ class ServiceConfig implements JsonSerializable {
 		if ($params === '') {
 			return null;
 		}
-		$decoded = json_decode($params, true);
-		return is_array($decoded) && !array_is_list($decoded) ? $decoded : null;
+		// decoding to objects keeps nested ones as objects: with associative
+		// decoding an empty object would come back as an empty list and be
+		// sent as [] instead of {}
+		$decoded = json_decode($params);
+		if (!($decoded instanceof \stdClass)) {
+			return null;
+		}
+		$decoded = (array)$decoded;
+		return $decoded === [] ? null : $decoded;
 	}
 
 	public function getMaxTokens(): int {
@@ -666,6 +673,14 @@ class ServiceConfig implements JsonSerializable {
 		$values['display_name'] = $this->getDisplayName();
 		$values['is_using_openai'] = $this->isUsingOpenAi();
 		$values['model_endpoint_url'] = $this->getRequestUrl() . '/models';
+		// a stored value that is not a JSON object is rejected by the update
+		// endpoint, so it must not reach the admin form: the resubmitted raw
+		// string would block every save until cleared by hand
+		foreach (['llm_extra_params', 'image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+			if ($values[$key] !== '' && self::decodeExtraParams($values[$key]) === null) {
+				$values[$key] = '';
+			}
+		}
 		return $values;
 	}
 }

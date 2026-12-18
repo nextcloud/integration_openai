@@ -861,7 +861,7 @@ class MultiServiceTest extends TestCase {
 			'url' => self::SPEECH_BASE,
 			'api_key' => self::APIKEY_SPEECH,
 			'tts_models' => [self::SPEECH_MODEL],
-			'tts_extra_params' => '{"voice_settings": {"stability": 0.5}}',
+			'tts_extra_params' => '{"voice_settings": {"stability": 0.5}, "style": {}}',
 		]);
 
 		$responseAudio = 'binaryaudio';
@@ -873,9 +873,12 @@ class MultiServiceTest extends TestCase {
 		$this->iClient->expects($this->once())->method('post')->with(
 			self::SPEECH_BASE . '/audio/speech',
 			$this->callback(function (array $options): bool {
-				$body = json_decode($options['body'], true);
-				$this->assertSame(['stability' => 0.5], $body['voice_settings']);
-				$this->assertSame('alloy', $body['voice']);
+				$body = json_decode($options['body']);
+				$this->assertSame(['stability' => 0.5], (array)$body->voice_settings);
+				// a nested empty object stays an object, it is not sent as []
+				$this->assertInstanceOf(\stdClass::class, $body->style);
+				$this->assertSame('{}', (string)json_encode($body->style));
+				$this->assertSame('alloy', $body->voice);
 				return true;
 			}),
 		)->willReturn($iResponse);
@@ -922,6 +925,33 @@ class MultiServiceTest extends TestCase {
 				$this->assertSame(['stream' => $expected], $service->$getter());
 			}
 		}
+	}
+
+	public function testPaddedStreamingStringIsRejected(): void {
+		// the backend's FILTER_VALIDATE_BOOLEAN trims the value, so a padded
+		// "true" enables streaming and must be rejected like a plain one
+		try {
+			$this->addService(['url' => self::SPEECH_BASE, 'stt_extra_params' => '{"stream": " true "}']);
+			$this->fail('a padded streaming flag should be rejected');
+		} catch (\Exception $e) {
+			$this->assertSame('stt_extra_params cannot enable streaming: this endpoint does not support streamed responses', $e->getMessage());
+		}
+	}
+
+	public function testStoredNonObjectExtraParamsAreNotSentToTheAdminForm(): void {
+		// a value written before the object-only contract (a JSON list, or
+		// unparseable JSON) is rejected by the update endpoint. Sent to the
+		// admin form it would be resubmitted on every save and block them
+		// all, so the redacted representation drops it instead
+		$service = ServiceConfig::fromArray('s0', [
+			'llm_extra_params' => '[1, 2]',
+			'stt_extra_params' => 'not json',
+			'tts_extra_params' => '{"speed": 1}',
+		]);
+		$redacted = $service->jsonSerializeRedacted();
+		$this->assertSame('', $redacted['llm_extra_params']);
+		$this->assertSame('', $redacted['stt_extra_params']);
+		$this->assertSame('{"speed": 1}', $redacted['tts_extra_params']);
 	}
 
 	public function testProvidersOfDifferentServicesHaveDifferentIds(): void {

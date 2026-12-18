@@ -406,10 +406,12 @@ export default {
 				const response = await axios.put(url, { values })
 				// the backend normalizes some values, so follow what it stored,
 				// but only for the fields this request sent: other fields may
-				// hold newer local edits whose own debounced save has not run yet
+				// hold newer local edits whose own debounced save has not run
+				// yet. The derived fields are still taken from the response
+				// because they follow the saved url and name
 				const stored = this.withoutSecrets(response.data)
 				const applied = {}
-				for (const key of Object.keys(values)) {
+				for (const key of [...Object.keys(values), 'display_name', 'is_using_openai', 'model_endpoint_url']) {
 					if (key in stored) {
 						applied[key] = stored[key]
 					}

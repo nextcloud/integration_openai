@@ -712,8 +712,10 @@ export default {
 				}
 				if (modality !== 'text') {
 					const stream = parsed.stream
+					// matches the backend's FILTER_VALIDATE_BOOLEAN, which
+					// trims the value before comparing it
 					const streamEnabled = stream === true || stream === 1
-						|| (typeof stream === 'string' && ['true', '1', 'on', 'yes'].includes(stream.toLowerCase()))
+						|| (typeof stream === 'string' && ['true', '1', 'on', 'yes'].includes(stream.trim().toLowerCase()))
 					if (streamEnabled || parsed.stream_format != null) {
 						return false
 					}
