@@ -665,17 +665,17 @@ export default {
 			}
 		},
 		'service.image_extra_params'(value) {
-			if (this.isExtraParamsValid(this.extraParams.image)) {
+			if (this.isExtraParamsValid(this.extraParams.image, 'image')) {
 				this.extraParams.image = value ?? ''
 			}
 		},
 		'service.stt_extra_params'(value) {
-			if (this.isExtraParamsValid(this.extraParams.stt)) {
+			if (this.isExtraParamsValid(this.extraParams.stt, 'stt')) {
 				this.extraParams.stt = value ?? ''
 			}
 		},
 		'service.tts_extra_params'(value) {
-			if (this.isExtraParamsValid(this.extraParams.tts)) {
+			if (this.isExtraParamsValid(this.extraParams.tts, 'tts')) {
 				this.extraParams.tts = value ?? ''
 			}
 		},

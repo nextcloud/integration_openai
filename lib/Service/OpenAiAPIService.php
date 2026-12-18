@@ -797,8 +797,13 @@ class OpenAiAPIService {
 			unset($params['n']);
 		}
 		if ($stream && $service->isUsingOpenAi()) {
+			// the admin's extra parameters decode nested objects to stdClass
+			$streamOptions = $params['stream_options'] ?? null;
+			if ($streamOptions instanceof \stdClass) {
+				$streamOptions = (array)$streamOptions;
+			}
 			$params['stream_options'] = array_merge(
-				is_array($params['stream_options'] ?? null) ? $params['stream_options'] : [],
+				is_array($streamOptions) ? $streamOptions : [],
 				['include_usage' => true],
 			);
 		}
