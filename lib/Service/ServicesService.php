@@ -432,10 +432,10 @@ class ServicesService {
 				continue;
 			}
 			$decodedExtraParams = json_decode((string)$values[$extraParamsKey], true);
-			if (!is_array($decodedExtraParams)) {
+			if (!is_array($decodedExtraParams) || ($decodedExtraParams !== [] && array_is_list($decodedExtraParams))) {
 				throw new Exception($extraParamsKey . ' must be a JSON object');
 			}
-			if ($extraParamsKey !== 'llm_extra_params' && (isset($decodedExtraParams['stream']) || isset($decodedExtraParams['stream_format']))) {
+			if ($extraParamsKey !== 'llm_extra_params' && (filter_var($decodedExtraParams['stream'] ?? null, FILTER_VALIDATE_BOOLEAN) || isset($decodedExtraParams['stream_format']))) {
 				throw new Exception($extraParamsKey . ' cannot enable streaming: this endpoint does not support streamed responses');
 			}
 		}

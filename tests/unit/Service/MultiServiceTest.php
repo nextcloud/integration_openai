@@ -86,6 +86,9 @@ class MultiServiceTest extends TestCase {
 
 		$this->loginAsUser(self::TEST_USER1);
 
+		// a shared local cache keeps LocalAI service discovery between tests
+		\OCP\Server::get(ICacheFactory::class)->createLocal()->clear('localai_service_');
+
 		$this->servicesService = \OCP\Server::get(ServicesService::class);
 
 		// We'll hijack the client service and subsequently iClient to return a mock response from the OpenAI API
@@ -731,7 +734,7 @@ class MultiServiceTest extends TestCase {
 			'url' => self::TRANSCRIPTION_BASE,
 			'api_key' => self::APIKEY_TRANSCRIPTION,
 			'stt_models' => [self::TRANSCRIPTION_MODEL],
-			'stt_extra_params' => '{"diarization": "true", "timestamp_granularities": ["word", "segment"]}',
+			'stt_extra_params' => '{"diarization": "true", "timestamp_granularities": ["word", "segment"], "model": ["other"], "flags": [true, false]}',
 		]);
 
 		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
@@ -747,10 +750,14 @@ class MultiServiceTest extends TestCase {
 						['name' => 'diarization', 'contents' => 'true'],
 						['name' => 'timestamp_granularities[]', 'contents' => 'word'],
 						['name' => 'timestamp_granularities[]', 'contents' => 'segment'],
+						['name' => 'flags[]', 'contents' => 'true'],
+						['name' => 'flags[]', 'contents' => 'false'],
 						['name' => 'model', 'contents' => self::TRANSCRIPTION_MODEL],
 					],
-					array_slice($options['multipart'], 0, 4),
+					array_slice($options['multipart'], 0, 6),
 				);
+				// a list on a built-in key must not expand to model[] parts
+				$this->assertNotContains('model[]', array_column($options['multipart'], 'name'));
 				return true;
 			}),
 		)->willReturn($iResponse);
@@ -879,24 +886,40 @@ class MultiServiceTest extends TestCase {
 
 	public function testMalformedModalityExtraParamsAreRejected(): void {
 		foreach (['image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
-			try {
-				$this->addService(['url' => self::SPEECH_BASE, $key => 'not json']);
-				$this->fail($key . ': malformed JSON should be rejected');
-			} catch (\Exception $e) {
-				$this->assertSame($key . ' must be a JSON object', $e->getMessage());
+			foreach (['not json', '[1, 2]', '"plain"'] as $extraParams) {
+				try {
+					$this->addService(['url' => self::SPEECH_BASE, $key => $extraParams]);
+					$this->fail($key . ': malformed JSON should be rejected');
+				} catch (\Exception $e) {
+					$this->assertSame($key . ' must be a JSON object', $e->getMessage());
+				}
 			}
 		}
 	}
 
 	public function testStreamingExtraParamsAreRejected(): void {
 		foreach (['image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
-			foreach (['{"stream": true}', '{"stream_format": "sse"}'] as $extraParams) {
+			foreach (['{"stream": true}', '{"stream": 1}', '{"stream": "true"}', '{"stream_format": "sse"}'] as $extraParams) {
 				try {
 					$this->addService(['url' => self::SPEECH_BASE, $key => $extraParams]);
 					$this->fail($key . ': streaming should be rejected');
 				} catch (\Exception $e) {
 					$this->assertSame($key . ' cannot enable streaming: this endpoint does not support streamed responses', $e->getMessage());
 				}
+			}
+		}
+	}
+
+	public function testDisabledStreamingExtraParamsAreAccepted(): void {
+		$getters = [
+			'image_extra_params' => 'getImageExtraParamsArray',
+			'stt_extra_params' => 'getSttExtraParamsArray',
+			'tts_extra_params' => 'getTtsExtraParamsArray',
+		];
+		foreach ($getters as $key => $getter) {
+			foreach (['{"stream": false}' => false, '{"stream": "false"}' => 'false'] as $extraParams => $expected) {
+				$service = $this->addService(['url' => self::SPEECH_BASE, $key => $extraParams]);
+				$this->assertSame(['stream' => $expected], $service->$getter());
 			}
 		}
 	}

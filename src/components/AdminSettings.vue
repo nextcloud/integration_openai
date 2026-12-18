@@ -404,8 +404,17 @@ export default {
 					? generateUrl('/apps/integration_openai/services/{id}/sensitive', { id: serviceId })
 					: generateUrl('/apps/integration_openai/services/{id}', { id: serviceId })
 				const response = await axios.put(url, { values })
-				// the backend normalizes some values, so follow what it stored
-				this.applyToService(serviceId, this.withoutSecrets(response.data))
+				// the backend normalizes some values, so follow what it stored,
+				// but only for the fields this request sent: other fields may
+				// hold newer local edits whose own debounced save has not run yet
+				const stored = this.withoutSecrets(response.data)
+				const applied = {}
+				for (const key of Object.keys(values)) {
+					if (key in stored) {
+						applied[key] = stored[key]
+					}
+				}
+				this.applyToService(serviceId, applied)
 				showSuccess(t('integration_openai', 'OpenAI admin options saved'))
 			} catch (error) {
 				showError(

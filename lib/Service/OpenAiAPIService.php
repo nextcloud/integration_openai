@@ -1718,11 +1718,13 @@ class OpenAiAPIService {
 	 * @return array<int|string, mixed>
 	 */
 	private static function mergeExtraMultipartParams(array $params, ?array $extraParams): array {
-		// part names already used by the built-in upload descriptors (e.g.
-		// "image[]" for image edits) are reserved and cannot be reused by the
-		// extra parameters, which would send text where files are expected
+		// part names already used by the built-in fields (scalar keys like
+		// "model" and upload descriptors like "image[]") are reserved and
+		// cannot be reused by the extra parameters, which would send text
+		// where a built-in field or file is expected
 		$reservedNames = [];
-		foreach ($params as $value) {
+		foreach ($params as $paramKey => $value) {
+			$reservedNames[$paramKey] = true;
 			if (is_array($value) && isset($value['name']) && is_string($value['name'])) {
 				$reservedNames[$value['name']] = true;
 			}
@@ -1730,11 +1732,18 @@ class OpenAiAPIService {
 		$parts = [];
 		foreach ($extraParams ?? [] as $key => $value) {
 			if (is_array($value) && array_is_list($value)) {
-				if (isset($reservedNames[$key . '[]'])) {
+				if (isset($reservedNames[$key]) || isset($reservedNames[$key . '[]'])) {
 					continue;
 				}
 				foreach ($value as $item) {
-					$parts[] = ['name' => $key . '[]', 'contents' => is_scalar($item) ? (string)$item : (string)json_encode($item)];
+					$parts[] = [
+						'name' => $key . '[]',
+						'contents' => match (true) {
+							is_bool($item) => $item ? 'true' : 'false',
+							is_scalar($item) => (string)$item,
+							default => (string)json_encode($item),
+						},
+					];
 				}
 				continue;
 			}

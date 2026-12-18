@@ -223,7 +223,7 @@
 								v-model="extraParams.text"
 								class="input"
 								:error="!isExtraParamsValid(extraParams.text)"
-								:helper-text="isExtraParamsValid(extraParams.text) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:helper-text="extraParamsHelper(extraParams.text)"
 								:label="t('integration_openai', 'Extra completion model parameters')"
 								:placeholder="'{&quot;temperature&quot;:0.7}'"
 								@update:model-value="onExtraParamsInput('text')" />
@@ -358,8 +358,8 @@
 								:id="'openai-image-extra-params-' + service.id"
 								v-model="extraParams.image"
 								class="input"
-								:error="!isExtraParamsValid(extraParams.image)"
-								:helper-text="isExtraParamsValid(extraParams.image) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:error="!isExtraParamsValid(extraParams.image, 'image')"
+								:helper-text="extraParamsHelper(extraParams.image, 'image')"
 								:label="t('integration_openai', 'Extra image model parameters')"
 								:placeholder="'{&quot;quality&quot;:&quot;hd&quot;}'"
 								@update:model-value="onExtraParamsInput('image')" />
@@ -378,8 +378,8 @@
 								:id="'openai-stt-extra-params-' + service.id"
 								v-model="extraParams.stt"
 								class="input"
-								:error="!isExtraParamsValid(extraParams.stt)"
-								:helper-text="isExtraParamsValid(extraParams.stt) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:error="!isExtraParamsValid(extraParams.stt, 'stt')"
+								:helper-text="extraParamsHelper(extraParams.stt, 'stt')"
 								:label="t('integration_openai', 'Extra transcription model parameters')"
 								:placeholder="'{&quot;diarization&quot;:&quot;true&quot;}'"
 								@update:model-value="onExtraParamsInput('stt')" />
@@ -422,10 +422,10 @@
 								:id="'openai-tts-extra-params-' + service.id"
 								v-model="extraParams.tts"
 								class="input"
-								:error="!isExtraParamsValid(extraParams.tts)"
-								:helper-text="isExtraParamsValid(extraParams.tts) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:error="!isExtraParamsValid(extraParams.tts, 'tts')"
+								:helper-text="extraParamsHelper(extraParams.tts, 'tts')"
 								:label="t('integration_openai', 'Extra speech model parameters')"
-								:placeholder="'{&quot;response_format&quot;:&quot;opus&quot;}'"
+								:placeholder="'{&quot;sample_rate&quot;:24000}'"
 								@update:model-value="onExtraParamsInput('tts')" />
 							<NcButton variant="tertiary" :title="extraParamHint">
 								<template #icon>
@@ -701,20 +701,45 @@ export default {
 		onSensitiveInput(values) {
 			this.$emit('save-sensitive', values)
 		},
-		isExtraParamsValid(value) {
+		isExtraParamsValid(value, modality = 'text') {
 			if (value.trim() === '') {
 				return true
 			}
 			try {
 				const parsed = JSON.parse(value)
-				return parsed !== null && typeof parsed === 'object'
+				if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+					return false
+				}
+				if (modality !== 'text') {
+					const stream = parsed.stream
+					const streamEnabled = stream === true || stream === 1
+						|| (typeof stream === 'string' && ['true', '1', 'on', 'yes'].includes(stream.toLowerCase()))
+					if (streamEnabled || parsed.stream_format != null) {
+						return false
+					}
+				}
+				return true
 			} catch {
 				return false
 			}
 		},
+		extraParamsHelper(value, modality = 'text') {
+			if (this.isExtraParamsValid(value, modality)) {
+				return ''
+			}
+			try {
+				const parsed = JSON.parse(value)
+				if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+					return t('integration_openai', 'Streaming is not supported for this model type, so it is not saved')
+				}
+			} catch {
+				// fall through to the generic message
+			}
+			return t('integration_openai', 'Not a JSON object yet, so it is not saved')
+		},
 		onExtraParamsInput(modality) {
 			const value = this.extraParams[modality]
-			if (this.isExtraParamsValid(value)) {
+			if (this.isExtraParamsValid(value, modality)) {
 				const key = modality === 'text' ? 'llm_extra_params' : modality + '_extra_params'
 				this.onInput({ [key]: value.trim() })
 			}
