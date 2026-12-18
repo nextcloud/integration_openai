@@ -13,7 +13,6 @@ use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\ISynchronousProvider;
 use OCP\TaskProcessing\ShapeDescriptor;
@@ -90,7 +89,7 @@ class HeadlineProvider implements ISynchronousProvider {
 		$startTime = time();
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new ProcessingException('Invalid prompt');
+			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->l->t('The supplied prompt is invalid'));
 		}
 		$prompt = $input['input'];
 		$prompt = 'Give me the headline of the following text in its original language. Do not output the language. Output only the headline without any quotes or additional punctuation.' . "\n\n" . $prompt;
@@ -112,7 +111,7 @@ class HeadlineProvider implements ISynchronousProvider {
 		} catch (UserFacingProcessingException $e) {
 			throw $e;
 		} catch (\Throwable $e) {
-			throw new ProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage());
+			throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 		if (count($completion) > 0) {
 			$endTime = time();
@@ -120,6 +119,6 @@ class HeadlineProvider implements ISynchronousProvider {
 			return ['output' => array_pop($completion)];
 		}
 
-		throw new ProcessingException('No result in OpenAI/LocalAI response.');
+		throw new UserFacingProcessingException('No result in OpenAI/LocalAI response.', userFacingMessage: $this->l->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 	}
 }

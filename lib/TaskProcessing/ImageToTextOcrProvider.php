@@ -97,14 +97,14 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 		$preferStreaming = $options->getPreferStreaming();
 
 		if (!$this->service->isUsingOpenAi() && !$this->service->getChatEndpointEnabled()) {
-			throw new ProcessingException('Must support chat completion endpoint');
+			throw new UserFacingProcessingException('Must support chat completion endpoint', userFacingMessage: $this->l->t('The configured AI service does not support chat completion. Contact your system administrator.'));
 		}
 
 		if (!isset($input['input']) || !is_array($input['input'])) {
-			throw new ProcessingException('Invalid file list');
+			throw new UserFacingProcessingException('Invalid file list', userFacingMessage: $this->l->t('The supplied file input is invalid'));
 		}
 		if (count($input['input']) === 0) {
-			throw new ProcessingException('Invalid file list');
+			throw new UserFacingProcessingException('Invalid file list', userFacingMessage: $this->l->t('The supplied file input is invalid'));
 		}
 
 		$files = $input['input'];
@@ -158,7 +158,7 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 								'output' => $streamedOutputs,
 							]);
 							if (!$running) {
-								throw new ProcessingException('OpenAI/LocalAI task cancelled');
+								throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
 							}
 							$time = microtime(true);
 						}
@@ -168,7 +168,7 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 							'output' => $streamedOutputs,
 						]);
 						if (!$running) {
-							throw new ProcessingException('OpenAI/LocalAI task cancelled');
+							throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
 						}
 					}
 					$returnValue = $chunks->getReturn();
@@ -193,7 +193,7 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 				throw $e;
 			} catch (\Throwable $e) {
 				$this->logger->warning('OpenAI/LocalAI\'s OCR failed with: ' . $e->getMessage(), ['exception' => $e]);
-				throw new ProcessingException('OpenAI/LocalAI\'s OCR failed with: ' . $e->getMessage());
+				throw new UserFacingProcessingException('OpenAI/LocalAI\'s OCR failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 			}
 			$fileIndex++;
 		}

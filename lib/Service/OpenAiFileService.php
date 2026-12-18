@@ -99,7 +99,7 @@ class OpenAiFileService {
 			$files = $this->taskProcessingManager->extractFileIdsFromTask($task);
 
 			if (array_search($fileId, $files, true) === false) {
-				throw new ProcessingException('File does not exist');
+				throw new UserFacingProcessingException('File does not exist', userFacingMessage: $this->l10n->t('The input file does not exist'));
 			}
 			$file = $this->rootFolder->getFirstNodeById($fileId);
 
@@ -126,7 +126,7 @@ class OpenAiFileService {
 	 */
 	public function buildFileContentFromFile(?File $file, ServiceConfig $service, ?string $userId = null, bool $includeFileId = false): array {
 		if (!$file instanceof File || !$file->isReadable()) {
-			throw new ProcessingException('File is not readable');
+			throw new UserFacingProcessingException('File is not readable', userFacingMessage: $this->l10n->t('The input file could not be read'));
 		}
 		$content = $this->buildContentForFileType($file, $service, $userId);
 		if ($includeFileId && $this->isInUserFolder($file, $userId)) {

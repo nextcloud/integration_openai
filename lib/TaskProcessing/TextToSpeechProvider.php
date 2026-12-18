@@ -15,7 +15,6 @@ use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\WatermarkingService;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\FileShaped;
 use OCP\TaskProcessing\ISynchronousWatermarkingProvider;
@@ -108,7 +107,7 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 	public function process(?string $userId, array $input, callable $reportProgress, bool $includeWatermark = true): array {
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new ProcessingException('Invalid prompt');
+			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->l->t('The supplied prompt is invalid'));
 		}
 		// For OpenAI the text input limit is 4096 characters (https://platform.openai.com/docs/api-reference/audio/createSpeech#audio-createspeech-input)
 		$prompt = $input['input'];
@@ -139,7 +138,7 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 
 			if (!isset($apiResponse['body'])) {
 				$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
-				throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
+				throw new UserFacingProcessingException('OpenAI/LocalAI\'s text to speech generation failed: no speech returned', userFacingMessage: $this->l->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 			}
 			$audio = $includeWatermark ? $this->watermarkingService->markAudio($apiResponse['body']) : $apiResponse['body'];
 
@@ -148,7 +147,7 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed with: ' . $e->getMessage());
+			throw new UserFacingProcessingException('OpenAI/LocalAI\'s text to speech generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 	}
 }

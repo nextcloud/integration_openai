@@ -15,7 +15,6 @@ use OCA\OpenAi\Service\ServiceConfig;
 use OCP\Files\File;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\FileShaped;
 use OCP\TaskProcessing\ISynchronousProvider;
@@ -135,12 +134,12 @@ class AudioToAudioChatProvider implements ISynchronousProvider {
 
 	public function process(?string $userId, array $input, callable $reportProgress): array {
 		if (!isset($input['input']) || !$input['input'] instanceof File || !$input['input']->isReadable()) {
-			throw new ProcessingException('Invalid input audio file in the "input" field. A readable file is expected.');
+			throw new UserFacingProcessingException('Invalid input audio file in the "input" field. A readable file is expected.', userFacingMessage: $this->l->t('The supplied audio file could not be read'));
 		}
 		$inputFile = $input['input'];
 
 		if (!isset($input['system_prompt']) || !is_string($input['system_prompt'])) {
-			throw new ProcessingException('Invalid system_prompt');
+			throw new UserFacingProcessingException('Invalid system_prompt', userFacingMessage: $this->l->t('The supplied system prompt is invalid'));
 		}
 		$systemPrompt = $input['system_prompt'];
 
@@ -150,7 +149,7 @@ class AudioToAudioChatProvider implements ISynchronousProvider {
 		}
 
 		if (!isset($input['history']) || !is_array($input['history'])) {
-			throw new ProcessingException('Invalid chat history, array expected');
+			throw new UserFacingProcessingException('Invalid chat history, array expected', userFacingMessage: $this->l->t('The supplied chat history is invalid'));
 		}
 		$history = $input['history'];
 
@@ -187,21 +186,21 @@ class AudioToAudioChatProvider implements ISynchronousProvider {
 		if ($message === null) {
 			// no audio, TTS the text message
 			if ($this->ttsModel === null) {
-				throw new ProcessingException($serviceName . ' answered with text and no text-to-speech model is configured for it');
+				throw new UserFacingProcessingException($serviceName . ' answered with text and no text-to-speech model is configured for it', userFacingMessage: $this->l->t('No text-to-speech model is configured for the %s service. Contact your system administrator.', [$this->service->getDisplayName()]));
 			}
 			try {
 				$textResponse = array_pop($completion['messages']);
 				$apiResponse = $this->openAiAPIService->requestSpeechCreation($userId, $this->service, $textResponse, $this->ttsModel, $outputVoice, $speed);
 				if (!isset($apiResponse['body'])) {
 					$this->logger->warning($serviceName . ' text to speech generation failed: no speech returned');
-					throw new ProcessingException($serviceName . ' text to speech generation failed: no speech returned');
+					throw new UserFacingProcessingException($serviceName . ' text to speech generation failed: no speech returned', userFacingMessage: $this->l->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 				}
 				$output = $apiResponse['body'];
 			} catch (UserFacingProcessingException $e) {
 				throw $e;
 			} catch (\Throwable $e) {
 				$this->logger->warning($serviceName . ' text to speech generation failed with: ' . $e->getMessage(), ['exception' => $e]);
-				throw new ProcessingException($serviceName . ' text to speech generation failed with: ' . $e->getMessage());
+				throw new UserFacingProcessingException($serviceName . ' text to speech generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 			}
 		} else {
 			$output = base64_decode($message['audio']['data']);
@@ -223,7 +222,7 @@ class AudioToAudioChatProvider implements ISynchronousProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning($serviceName . ' audio input transcription failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ProcessingException($serviceName . ' audio input transcription failed with: ' . $e->getMessage());
+			throw new UserFacingProcessingException($serviceName . ' audio input transcription failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 
 		return $result;

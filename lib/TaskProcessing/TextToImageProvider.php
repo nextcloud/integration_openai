@@ -17,7 +17,6 @@ use OCA\OpenAi\Service\WatermarkingService;
 use OCP\Http\Client\IClientService;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\FileShaped;
 use OCP\TaskProcessing\ISynchronousWatermarkingProvider;
@@ -102,7 +101,7 @@ class TextToImageProvider implements ISynchronousWatermarkingProvider {
 		$startTime = time();
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new ProcessingException('Invalid prompt');
+			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->l->t('The supplied prompt is invalid'));
 		}
 		$prompt = $input['input'];
 
@@ -152,7 +151,7 @@ class TextToImageProvider implements ISynchronousWatermarkingProvider {
 
 			if (empty($urls) && empty($b64s)) {
 				$this->logger->warning('OpenAI/LocalAI\'s text to image generation failed: no image returned');
-				throw new ProcessingException('OpenAI/LocalAI\'s text to image generation failed: no image returned');
+				throw new UserFacingProcessingException('OpenAI/LocalAI\'s text to image generation failed: no image returned', userFacingMessage: $this->l->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 			}
 			$client = $this->clientService->newClient();
 			$requestOptions = $this->openAiAPIService->getImageRequestOptions($userId, $this->service);
@@ -176,7 +175,7 @@ class TextToImageProvider implements ISynchronousWatermarkingProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning('OpenAI/LocalAI\'s text to image generation failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ProcessingException('OpenAI/LocalAI\'s text to image generation failed with: ' . $e->getMessage());
+			throw new UserFacingProcessingException('OpenAI/LocalAI\'s text to image generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 	}
 }
