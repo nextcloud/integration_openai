@@ -55,6 +55,9 @@ class ServiceConfig implements JsonSerializable {
 		'chat_endpoint_enabled' => 'boolean',
 		'use_max_completion_tokens_param' => 'boolean',
 		'llm_extra_params' => 'string',
+		'image_extra_params' => 'string',
+		'stt_extra_params' => 'string',
+		'tts_extra_params' => 'string',
 		'max_tokens' => 'integer',
 		'chunk_size' => 'integer',
 		'system_prompt_summary' => 'string',
@@ -113,6 +116,9 @@ class ServiceConfig implements JsonSerializable {
 		private bool $chatEndpointEnabled = true,
 		private ?bool $useMaxCompletionTokensParam = null,
 		private string $llmExtraParams = '',
+		private string $imageExtraParams = '',
+		private string $sttExtraParams = '',
+		private string $ttsExtraParams = '',
 		private int $maxTokens = Application::DEFAULT_MAX_NUM_OF_TOKENS,
 		private int $chunkSize = Application::DEFAULT_CHUNK_SIZE,
 		private string $systemPromptSummary = '',
@@ -179,6 +185,12 @@ class ServiceConfig implements JsonSerializable {
 				case 'use_max_completion_tokens_param': $new->useMaxCompletionTokensParam = $value === null ? null : (bool)$value;
 					break;
 				case 'llm_extra_params': $new->llmExtraParams = (string)$value;
+					break;
+				case 'image_extra_params': $new->imageExtraParams = (string)$value;
+					break;
+				case 'stt_extra_params': $new->sttExtraParams = (string)$value;
+					break;
+				case 'tts_extra_params': $new->ttsExtraParams = (string)$value;
 					break;
 				case 'max_tokens': $new->maxTokens = max(1, (int)$value);
 					break;
@@ -427,11 +439,46 @@ class ServiceConfig implements JsonSerializable {
 	 * @return array<string, mixed>|null
 	 */
 	public function getLlmExtraParamsArray(): ?array {
-		if ($this->llmExtraParams === '') {
+		return self::decodeExtraParams($this->llmExtraParams);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getImageExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->imageExtraParams);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getSttExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->sttExtraParams);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getTtsExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->ttsExtraParams);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	private static function decodeExtraParams(string $params): ?array {
+		if ($params === '') {
 			return null;
 		}
-		$decoded = json_decode($this->llmExtraParams, true);
-		return is_array($decoded) ? $decoded : null;
+		// decoding to objects keeps nested ones as objects: with associative
+		// decoding an empty object would come back as an empty list and be
+		// sent as [] instead of {}
+		$decoded = json_decode($params);
+		if (!($decoded instanceof \stdClass)) {
+			return null;
+		}
+		$decoded = (array)$decoded;
+		return $decoded === [] ? null : $decoded;
 	}
 
 	public function getMaxTokens(): int {
@@ -565,6 +612,9 @@ class ServiceConfig implements JsonSerializable {
 			'chat_endpoint_enabled' => $this->chatEndpointEnabled,
 			'use_max_completion_tokens_param' => $this->useMaxCompletionTokensParam,
 			'llm_extra_params' => $this->llmExtraParams,
+			'image_extra_params' => $this->imageExtraParams,
+			'stt_extra_params' => $this->sttExtraParams,
+			'tts_extra_params' => $this->ttsExtraParams,
 			'max_tokens' => $this->maxTokens,
 			'chunk_size' => $this->chunkSize,
 			'system_prompt_summary' => $this->systemPromptSummary,
@@ -623,6 +673,14 @@ class ServiceConfig implements JsonSerializable {
 		$values['display_name'] = $this->getDisplayName();
 		$values['is_using_openai'] = $this->isUsingOpenAi();
 		$values['model_endpoint_url'] = $this->getRequestUrl() . '/models';
+		// a stored value that is not a JSON object is rejected by the update
+		// endpoint, so it must not reach the admin form: the resubmitted raw
+		// string would block every save until cleared by hand
+		foreach (['llm_extra_params', 'image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+			if ($values[$key] !== '' && self::decodeExtraParams($values[$key]) === null) {
+				$values[$key] = '';
+			}
+		}
 		return $values;
 	}
 }

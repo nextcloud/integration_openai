@@ -315,6 +315,48 @@ class OpenAiProviderTest extends TestCase {
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 	}
 
+	public function testStreamedChatCompletionKeepsAdminStreamOptions(): void {
+		// a nested object in the admin's extra parameters decodes to stdClass:
+		// it must still merge with the include_usage flag instead of being
+		// dropped by the is_array guard
+		$service = $this->service->with([
+			'llm_extra_params' => '{"stream_options":{"include_obfuscation":false}}',
+		]);
+
+		$stream = fopen('php://temp', 'r+');
+		if ($stream === false) {
+			throw new \RuntimeException('Could not open temp stream');
+		}
+		fwrite($stream, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":7}}\n\n");
+		fwrite($stream, "data: [DONE]\n\n");
+		rewind($stream);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			$this->anything(),
+			$this->callback(function (array $options): bool {
+				$body = json_decode($options['body'], true);
+				$this->assertSame(
+					['include_obfuscation' => false, 'include_usage' => true],
+					$body['stream_options'],
+				);
+				return true;
+			}),
+		)->willReturnCallback(function () use ($stream) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$iResponse->method('getBody')->willReturn($stream);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$iResponse->method('getHeader')->willReturnMap([
+				['Content-Type', 'text/event-stream'],
+			]);
+			return $iResponse;
+		});
+
+		$generator = $this->openAiApiService->createStreamedChatCompletion(self::TEST_USER1, $service, Application::DEFAULT_MODEL_ID, 'prompt');
+		iterator_to_array($generator, false);
+		$generator->getReturn();
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
 	public function testCreateStreamedChatCompletionCanYieldStructuredReasoningChunks(): void {
 		$stream = fopen('php://temp', 'r+');
 		if ($stream === false) {

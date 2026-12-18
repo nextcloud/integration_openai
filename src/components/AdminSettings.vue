@@ -368,6 +368,9 @@ export default {
 					chat_endpoint_enabled: service.chat_endpoint_enabled,
 					use_max_completion_tokens_param: service.use_max_completion_tokens_param,
 					llm_extra_params: service.llm_extra_params,
+					image_extra_params: service.image_extra_params,
+					stt_extra_params: service.stt_extra_params,
+					tts_extra_params: service.tts_extra_params,
 					max_tokens: parseInt(service.max_tokens) || 1,
 					chunk_size: parseInt(service.chunk_size) || 0,
 					system_prompt_summary: service.system_prompt_summary,
@@ -401,8 +404,33 @@ export default {
 					? generateUrl('/apps/integration_openai/services/{id}/sensitive', { id: serviceId })
 					: generateUrl('/apps/integration_openai/services/{id}', { id: serviceId })
 				const response = await axios.put(url, { values })
-				// the backend normalizes some values, so follow what it stored
-				this.applyToService(serviceId, this.withoutSecrets(response.data))
+				// the backend normalizes some values, so follow what it
+				// stored — but only where the local value is still what this
+				// request carried: a field with a newer local edit (whose own
+				// debounced save is still pending) would otherwise be reverted
+				// by this older response
+				const stored = this.withoutSecrets(response.data)
+				const applied = {}
+				const currentService = this.services.find(s => s.id === serviceId)
+				if (currentService !== undefined) {
+					for (const key of Object.keys(values)) {
+						if (key in stored && currentService[key] === values[key]) {
+							applied[key] = stored[key]
+						}
+					}
+					// the derived fields follow the stored url and name, so
+					// they are only fresh if the response still reflects the
+					// current ones (the backend trims trailing slashes)
+					const sameUrl = (currentService.url ?? '').trim().replace(/\/+$/, '') === stored.url
+					if (sameUrl && currentService.name === stored.name) {
+						for (const key of ['display_name', 'is_using_openai', 'model_endpoint_url']) {
+							if (key in stored) {
+								applied[key] = stored[key]
+							}
+						}
+					}
+				}
+				this.applyToService(serviceId, applied)
 				showSuccess(t('integration_openai', 'OpenAI admin options saved'))
 			} catch (error) {
 				showError(
