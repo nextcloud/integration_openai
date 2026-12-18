@@ -404,16 +404,30 @@ export default {
 					? generateUrl('/apps/integration_openai/services/{id}/sensitive', { id: serviceId })
 					: generateUrl('/apps/integration_openai/services/{id}', { id: serviceId })
 				const response = await axios.put(url, { values })
-				// the backend normalizes some values, so follow what it stored,
-				// but only for the fields this request sent: other fields may
-				// hold newer local edits whose own debounced save has not run
-				// yet. The derived fields are still taken from the response
-				// because they follow the saved url and name
+				// the backend normalizes some values, so follow what it
+				// stored — but only where the local value is still what this
+				// request carried: a field with a newer local edit (whose own
+				// debounced save is still pending) would otherwise be reverted
+				// by this older response
 				const stored = this.withoutSecrets(response.data)
 				const applied = {}
-				for (const key of [...Object.keys(values), 'display_name', 'is_using_openai', 'model_endpoint_url']) {
-					if (key in stored) {
-						applied[key] = stored[key]
+				const currentService = this.services.find(s => s.id === serviceId)
+				if (currentService !== undefined) {
+					for (const key of Object.keys(values)) {
+						if (key in stored && currentService[key] === values[key]) {
+							applied[key] = stored[key]
+						}
+					}
+					// the derived fields follow the stored url and name, so
+					// they are only fresh if the response still reflects the
+					// current ones (the backend trims trailing slashes)
+					const sameUrl = (currentService.url ?? '').trim().replace(/\/+$/, '') === stored.url
+					if (sameUrl && currentService.name === stored.name) {
+						for (const key of ['display_name', 'is_using_openai', 'model_endpoint_url']) {
+							if (key in stored) {
+								applied[key] = stored[key]
+							}
+						}
 					}
 				}
 				this.applyToService(serviceId, applied)
