@@ -185,10 +185,11 @@ class OpenAiAPIService {
 	 * @param string|null $userId
 	 * @param int $type
 	 * @param ServiceConfig $service the service the request would be made to
+	 * @param int $additionalUnits units a planned operation would consume on top of the recorded usage
 	 * @return bool
 	 * @throws Exception
 	 */
-	public function isQuotaExceeded(?string $userId, int $type, ServiceConfig $service): bool {
+	public function isQuotaExceeded(?string $userId, int $type, ServiceConfig $service, int $additionalUnits = 0): bool {
 		if ($userId === null) {
 			$this->logger->warning('Cannot check quota for anonymous user', ['app' => Application::APP_ID]);
 			return false;
@@ -222,7 +223,10 @@ class OpenAiAPIService {
 			throw new Exception('Could not retrieve quota usage.', Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 		if ($quotaUsage < $quota) {
-			return false;
+			// the recorded usage did not exhaust the quota, but the planned
+			// operation may not fit in the remaining allowance: reject it without
+			// the exhaustion notification
+			return $quotaUsage + $additionalUnits > $quota;
 		}
 		$cache = $this->cacheFactory->createLocal(Application::APP_ID);
 		if ($cache->get('quota_exceeded_' . $userId . '_' . $type . '_' . $service->getId()) === null) {

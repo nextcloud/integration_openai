@@ -389,6 +389,7 @@ export default {
 					image_models: service.image_models,
 					stt_models: service.stt_models,
 					tts_models: service.tts_models,
+					tts_input_limit: parseInt(service.tts_input_limit) || 0,
 					quotas: service.quotas,
 				}
 

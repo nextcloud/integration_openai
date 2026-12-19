@@ -381,6 +381,21 @@
 								:input-label="t('integration_openai', 'Default voice to use')"
 								@update:model-value="onInput({ default_tts_voice: $event ?? '' })" />
 						</div>
+						<div class="line">
+							<NcInputField
+								:id="'openai-tts-input-limit-' + service.id"
+								:model-value="String(service.tts_input_limit)"
+								class="input"
+								type="number"
+								:label="t('integration_openai', 'Max characters per speech request')"
+								@update:model-value="onInput({ tts_input_limit: parseInt($event) || 0 })" />
+							<NcButton variant="tertiary"
+								:title="t('integration_openai', 'Longer inputs are synthesized in parts which are concatenated (0 means the service accepts any length)')">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
+						</div>
 					</template>
 				</div>
 			</div>
