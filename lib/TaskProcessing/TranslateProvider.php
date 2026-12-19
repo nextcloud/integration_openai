@@ -11,10 +11,10 @@ namespace OCA\OpenAi\TaskProcessing;
 
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCA\OpenAi\Service\TranslateService;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\IProvider;
 use OCP\TaskProcessing\ISynchronousOptionsAwareProvider;
@@ -32,6 +32,7 @@ class TranslateProvider implements IProvider, ISynchronousOptionsAwareProvider {
 		private TranslateService $translateService,
 		private ServiceConfig $service,
 		private string $model,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -111,10 +112,10 @@ class TranslateProvider implements IProvider, ISynchronousOptionsAwareProvider {
 		$model = $this->model;
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new ProcessingException('Invalid input text');
+			throw new UserFacingProcessingException('Invalid input text', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied input is invalid'));
 		}
 		if (empty($input['input'])) {
-			throw new UserFacingProcessingException($this->l->t('Input text cannot be empty'));
+			throw new UserFacingProcessingException('Input text cannot be empty', userFacingMessage: $this->taskUserL10n->get($userId)->t('Input text cannot be empty'));
 		}
 		$inputText = $input['input'];
 
@@ -133,7 +134,7 @@ class TranslateProvider implements IProvider, ISynchronousOptionsAwareProvider {
 					'output' => $translationOutput,
 				]);
 				if (!$running) {
-					throw new ProcessingException('OpenAI/LocalAI task cancelled');
+					throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 				}
 			};
 			$translation = $this->translateService->translate(
@@ -147,16 +148,17 @@ class TranslateProvider implements IProvider, ISynchronousOptionsAwareProvider {
 			$this->openAiAPIService->updateExpTextProcessingTime($endTime - $startTime, $this->service);
 
 			if (empty(trim($translation))) {
-				throw new ProcessingException("Empty translation result from {$fromLanguage} to {$toLanguage}");
+				throw new UserFacingProcessingException("Empty translation result from {$fromLanguage} to {$toLanguage}", userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 			}
 			return ['output' => trim($translation)];
 		} catch (UserFacingProcessingException $e) {
 			throw $e;
 		} catch (\Throwable $e) {
-			throw new ProcessingException(
+			throw new UserFacingProcessingException(
 				"Failed to translate from {$fromLanguage} to {$toLanguage}: {$e->getMessage()}",
 				$e->getCode(),
 				$e,
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]),
 			);
 		}
 	}

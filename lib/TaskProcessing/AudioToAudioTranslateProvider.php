@@ -14,6 +14,7 @@ use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Service\FileFormatDetector;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCA\OpenAi\Service\TranslateService;
 use OCA\OpenAi\Service\WatermarkingService;
 use OCP\Files\File;
@@ -21,7 +22,6 @@ use OCP\IL10N;
 use OCP\IUserManager;
 use OCP\L10N\IFactory;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\FileShaped;
 use OCP\TaskProcessing\IProvider;
@@ -58,6 +58,7 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 		private string $textModel,
 		/** The text-to-speech model used to read out the translation */
 		private string $ttsModel,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -159,15 +160,15 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 		$preferStreaming = $options->getPreferStreaming();
 
 		if (!isset($input['input']) || !$input['input'] instanceof File || !$input['input']->isReadable()) {
-			throw new ProcessingException('Invalid input file');
+			throw new UserFacingProcessingException('Invalid input file', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied file input is invalid'));
 		}
 		$inputFile = $input['input'];
 
 		if (!isset($input['origin_language']) || !is_string($input['origin_language'])) {
-			throw new ProcessingException('Invalid origin_language input');
+			throw new UserFacingProcessingException('Invalid origin_language input', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied language is invalid'));
 		}
 		if (!isset($input['target_language']) || !is_string($input['target_language'])) {
-			throw new ProcessingException('Invalid target_language input');
+			throw new UserFacingProcessingException('Invalid target_language input', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied language is invalid'));
 		}
 
 		// STT
@@ -177,14 +178,15 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 			throw $e;
 		} catch (Exception $e) {
 			$this->logger->warning('Transcription failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ProcessingException(
+			throw new UserFacingProcessingException(
 				'Transcription failed with: ' . $e->getMessage(),
 				$e->getCode(),
 				$e,
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]),
 			);
 		}
 		if (empty(trim($transcription))) {
-			throw new ProcessingException("Empty transcription result from {$input['origin_language']} to {$input['target_language']}");
+			throw new UserFacingProcessingException("Empty transcription result from {$input['origin_language']} to {$input['target_language']}", userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 		}
 		$watermarkSuffix = '';
 		if ($includeWatermark) {
@@ -205,7 +207,7 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 				'text_input' => $transcription . $watermarkSuffix,
 			]);
 			if (!$running) {
-				throw new ProcessingException('OpenAI/LocalAI task cancelled');
+				throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 			}
 		}
 
@@ -219,7 +221,7 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 					'text_output' => $translationOutput,
 				]);
 				if (!$running) {
-					throw new ProcessingException('OpenAI/LocalAI task cancelled');
+					throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 				}
 			};
 			$translatedText = $this->translateService->translate(
@@ -235,20 +237,21 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 					'text_output' => $translatedText . $watermarkSuffix,
 				]);
 				if (!$running) {
-					throw new ProcessingException('OpenAI/LocalAI task cancelled');
+					throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 				}
 			}
 
 			if (empty($translatedText)) {
-				throw new ProcessingException("Empty translation result from {$input['origin_language']} to {$input['target_language']}");
+				throw new UserFacingProcessingException("Empty translation result from {$input['origin_language']} to {$input['target_language']}", userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 			}
 		} catch (UserFacingProcessingException $e) {
 			throw $e;
 		} catch (Exception $e) {
-			throw new ProcessingException(
+			throw new UserFacingProcessingException(
 				"Failed to translate from {$input['origin_language']} to {$input['target_language']}: {$e->getMessage()}",
 				$e->getCode(),
 				$e,
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]),
 			);
 		}
 
@@ -279,17 +282,18 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 
 			if (!isset($apiResponse['body'])) {
 				$this->logger->warning('Text to speech generation failed: no speech returned');
-				throw new ProcessingException('Text to speech generation failed: no speech returned');
+				throw new UserFacingProcessingException('Text to speech generation failed: no speech returned', userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 			}
 			$translatedAudio = $includeWatermark ? $this->watermarkingService->markAudio($apiResponse['body']) : $apiResponse['body'];
 		} catch (UserFacingProcessingException $e) {
 			throw $e;
 		} catch (Exception $e) {
 			$this->logger->warning('Text to speech generation failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ProcessingException(
+			throw new UserFacingProcessingException(
 				'Text to speech generation failed with: ' . $e->getMessage(),
 				$e->getCode(),
 				$e,
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]),
 			);
 		}
 

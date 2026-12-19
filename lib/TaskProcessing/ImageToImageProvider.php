@@ -13,12 +13,12 @@ use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Service\FileFormatDetector;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCA\OpenAi\Service\WatermarkingService;
 use OCP\Files\File;
 use OCP\Http\Client\IClientService;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\FileShaped;
 use OCP\TaskProcessing\ISynchronousOptionsAwareProvider;
@@ -45,6 +45,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 		private WatermarkingService $watermarkingService,
 		private ServiceConfig $service,
 		private string $model,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -116,11 +117,11 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 		$includeWatermark = $options->getIncludeWatermarks();
 
 		if (!isset($input['input']) || !is_array($input['input']) || $input['input'] === []) {
-			throw new ProcessingException('Invalid input files');
+			throw new UserFacingProcessingException('Invalid input files', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied file input is invalid'));
 		}
 
 		if (!isset($input['prompt']) || !is_string($input['prompt'])) {
-			throw new ProcessingException('Invalid prompt');
+			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied prompt is invalid'));
 		}
 		$prompt = $input['prompt'];
 
@@ -131,7 +132,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 				'Too many input images. Max is 16',
 				0,
 				null,
-				$this->l->t('Cannot use more than 16 input images.'),
+				$this->taskUserL10n->get($userId)->t('Cannot use more than 16 input images.'),
 			);
 		}
 
@@ -147,20 +148,20 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 				'Filesize of input files too large. Max is 50MB',
 				0,
 				null,
-				$this->l->t('The total size of the input files is too large. A maximum of 50MB is allowed.'),
+				$this->taskUserL10n->get($userId)->t('The total size of the input files is too large. A maximum of 50MB is allowed.'),
 			);
 		}
 
 		foreach ($input['input'] as $inputFile) {
 			if (!$inputFile instanceof File || !$inputFile->isReadable()) {
-				throw new ProcessingException('Invalid input file');
+				throw new UserFacingProcessingException('Invalid input file', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied file input is invalid'));
 			}
 			if ($inputFile->getSize() > self::MAX_FILE_SIZE_BYTES) {
 				throw new UserFacingProcessingException(
 					'Filesize of input file too large. Max is 25MB',
 					0,
 					null,
-					$this->l->t('The size of the input file is too large. A maximum of 25MB is allowed.'),
+					$this->taskUserL10n->get($userId)->t('The size of the input file is too large. A maximum of 25MB is allowed.'),
 				);
 			}
 
@@ -170,7 +171,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 					'Invalid input file type for OpenAI ' . $mimeType,
 					0,
 					null,
-					$this->l->t('Invalid input file type "%1$s".', [$mimeType]),
+					$this->taskUserL10n->get($userId)->t('Invalid input file type "%1$s".', [$mimeType]),
 				);
 			}
 
@@ -180,7 +181,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 			];
 		}
 
-		$size = $this->resolveSize($input);
+		$size = $this->resolveSize($userId, $input);
 
 		try {
 			$apiResponse = $this->openAiAPIService->requestImageEdit(
@@ -207,7 +208,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 
 			if (empty($urls) && empty($b64s)) {
 				$this->logger->warning('OpenAI/LocalAI\'s image to image generation failed: no image returned');
-				throw new ProcessingException('OpenAI/LocalAI\'s image to image generation failed: no image returned');
+				throw new UserFacingProcessingException('OpenAI/LocalAI\'s image to image generation failed: no image returned', userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 			}
 
 			$image = null;
@@ -228,14 +229,14 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning('OpenAI/LocalAI\'s image to image generation failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ProcessingException('OpenAI/LocalAI\'s image to image generation failed with: ' . $e->getMessage());
+			throw new UserFacingProcessingException('OpenAI/LocalAI\'s image to image generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 	}
 
 	/**
 	 * @param array<string, mixed> $input
 	 */
-	private function resolveSize(array $input): string {
+	private function resolveSize(?string $userId, array $input): string {
 		$size = $this->service->getDefaultImageSize();
 		if (isset($input['size']) && is_string($input['size']) && preg_match('/^\d+x\d+$/', $input['size']) === 1) {
 			$size = trim($input['size']);
@@ -247,12 +248,12 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 		[$widthStr, $heightStr] = explode('x', $size, 2);
 		$width = (int)$widthStr;
 		$height = (int)$heightStr;
-		$this->validateSize($size, $width, $height);
+		$this->validateSize($userId, $size, $width, $height);
 
 		return $size;
 	}
 
-	private function validateSize(string $size, int $width, int $height): void {
+	private function validateSize(?string $userId, string $size, int $width, int $height): void {
 		// https://api.ionos.com/docs/inference-openai/v1/
 		$ionosMinDimension = 64;
 		$ionosMaxDimension = 2048;
@@ -277,7 +278,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 					'size is out of bounds',
 					0,
 					null,
-					$this->l->t(
+					$this->taskUserL10n->get($userId)->t(
 						'Image size must use dimensions that are multiples of %1$d and between %2$d and %3$d.',
 						[
 							$ionosDimensionMultiple,
@@ -296,7 +297,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 					'size is out of bounds',
 					0,
 					null,
-					$this->l->t(
+					$this->taskUserL10n->get($userId)->t(
 						'Image size must be one of: %s',
 						[implode(', ', $openAiImageSizes)],
 					),
@@ -310,7 +311,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 				'size is out of bounds',
 				0,
 				null,
-				$this->l->t('Cannot generate images larger than %1$dx%2$d', [$maxDimension, $maxDimension]),
+				$this->taskUserL10n->get($userId)->t('Cannot generate images larger than %1$dx%2$d', [$maxDimension, $maxDimension]),
 			);
 		}
 	}

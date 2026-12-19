@@ -11,9 +11,9 @@ namespace OCA\OpenAi\TaskProcessing;
 
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\IProvider;
 use OCP\TaskProcessing\ISynchronousOptionsAwareProvider;
@@ -29,6 +29,7 @@ class TextToTextChatProvider implements IProvider, ISynchronousOptionsAwareProvi
 		private IL10N $l,
 		private ServiceConfig $service,
 		private string $model,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -105,12 +106,12 @@ class TextToTextChatProvider implements IProvider, ISynchronousOptionsAwareProvi
 		$startTime = time();
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new ProcessingException('Invalid input');
+			throw new UserFacingProcessingException('Invalid input', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied input is invalid'));
 		}
 		$userPrompt = $input['input'];
 
 		if (!isset($input['system_prompt']) || !is_string($input['system_prompt'])) {
-			throw new ProcessingException('Invalid system_prompt');
+			throw new UserFacingProcessingException('Invalid system_prompt', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied system prompt is invalid'));
 		}
 		$systemPrompt = $input['system_prompt'];
 
@@ -120,7 +121,7 @@ class TextToTextChatProvider implements IProvider, ISynchronousOptionsAwareProvi
 		}
 
 		if (!isset($input['history']) || !is_array($input['history'])) {
-			throw new ProcessingException('Invalid history');
+			throw new UserFacingProcessingException('Invalid history', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied chat history is invalid'));
 		}
 		$history = $input['history'];
 
@@ -151,7 +152,7 @@ class TextToTextChatProvider implements IProvider, ISynchronousOptionsAwareProvi
 							'reasoning' => $streamedReasoning,
 						]);
 						if (!$running) {
-							throw new ProcessingException('OpenAI/LocalAI task cancelled');
+							throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 						}
 						$time = microtime(true);
 					}
@@ -162,7 +163,7 @@ class TextToTextChatProvider implements IProvider, ISynchronousOptionsAwareProvi
 						'reasoning' => $streamedReasoning,
 					]);
 					if (!$running) {
-						throw new ProcessingException('OpenAI/LocalAI task cancelled');
+						throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 					}
 				}
 				$returnValue = $chunks->getReturn();
@@ -176,7 +177,7 @@ class TextToTextChatProvider implements IProvider, ISynchronousOptionsAwareProvi
 		} catch (UserFacingProcessingException $e) {
 			throw $e;
 		} catch (\Throwable $e) {
-			throw new ProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage());
+			throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 		if (count($completion) > 0) {
 			$endTime = time();
@@ -187,6 +188,6 @@ class TextToTextChatProvider implements IProvider, ISynchronousOptionsAwareProvi
 			];
 		}
 
-		throw new ProcessingException('No result in OpenAI/LocalAI response.');
+		throw new UserFacingProcessingException('No result in OpenAI/LocalAI response.', userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 	}
 }

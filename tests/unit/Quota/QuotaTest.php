@@ -24,6 +24,7 @@ use OCA\OpenAi\Service\QuotaRuleService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
 use OCA\OpenAi\Service\StreamingService;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCP\Files\File;
 use OCP\Http\Client\IClientService;
 use OCP\IAppConfig;
@@ -103,17 +104,18 @@ class QuotaTest extends TestCase {
 			),
 			new ContentChunkParserService(),
 			new OpenAiFileService(
-				$this->createMock(IL10N::class),
 				$this->createMock(\OCP\Files\IRootFolder::class),
 				$this->createMock(\OCP\TaskProcessing\IManager::class),
 				$this->createMock(LoggerInterface::class),
+				new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 			),
 			$this->notificationManager,
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
 			$this->audioTranscodingService,
 			\OCP\Server::get(IClientService::class),
-			true
+			true,
+			new TaskUserL10n($this->createMock(IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(IL10N::class)),
 		);
 	}
 

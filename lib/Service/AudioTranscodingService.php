@@ -15,7 +15,6 @@ use OCP\Files\File;
 use OCP\IAppConfig;
 use OCP\IBinaryFinder;
 use OCP\IConfig;
-use OCP\IL10N;
 use OCP\ITempManager;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use Psr\Log\LoggerInterface;
@@ -50,7 +49,7 @@ class AudioTranscodingService {
 		private IBinaryFinder $binaryFinder,
 		private IConfig $config,
 		private ITempManager $tempManager,
-		private IL10N $l10n,
+		private TaskUserL10n $taskUserL10n,
 		private LoggerInterface $logger,
 		private IAppConfig $appConfig,
 	) {
@@ -66,14 +65,14 @@ class AudioTranscodingService {
 	 * @throws RuntimeException if the file cannot be opened
 	 * @throws \OCP\Files\NotPermittedException|\OCP\Lock\LockedException|\OCP\Files\GenericFileException if the file cannot be read
 	 */
-	public function prepareForTranscription(File $file, int $chunkSeconds): Generator {
+	public function prepareForTranscription(File $file, int $chunkSeconds, ?string $userId = null): Generator {
 		$mimeType = $file->getMimeType();
 		if (!str_starts_with($mimeType, 'video/') && !str_starts_with($mimeType, 'audio/')) {
 			throw new UserFacingProcessingException(
 				'Invalid input file type ' . $mimeType,
 				0,
 				null,
-				$this->l10n->t('The input file type is invalid. Only audio or video files are allowed.'),
+				$this->taskUserL10n->get($userId)->t('The input file type is invalid. Only audio or video files are allowed.'),
 			);
 		}
 

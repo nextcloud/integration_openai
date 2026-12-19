@@ -13,11 +13,11 @@ use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Service\FileFormatDetector;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCA\OpenAi\Service\WatermarkingService;
 use OCP\Http\Client\IClientService;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\FileShaped;
 use OCP\TaskProcessing\ISynchronousWatermarkingProvider;
@@ -36,6 +36,7 @@ class TextToImageProvider implements ISynchronousWatermarkingProvider {
 		private WatermarkingService $watermarkingService,
 		private ServiceConfig $service,
 		private string $model,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -102,7 +103,7 @@ class TextToImageProvider implements ISynchronousWatermarkingProvider {
 		$startTime = time();
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new ProcessingException('Invalid prompt');
+			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied prompt is invalid'));
 		}
 		$prompt = $input['input'];
 
@@ -111,10 +112,10 @@ class TextToImageProvider implements ISynchronousWatermarkingProvider {
 			$nbImages = $input['numberOfImages'];
 		}
 		if ($nbImages > 12) {
-			throw new UserFacingProcessingException('numberOfImages is out of bounds', userFacingMessage: $this->l->t('Cannot generate more than 12 images at once'));
+			throw new UserFacingProcessingException('numberOfImages is out of bounds', userFacingMessage: $this->taskUserL10n->get($userId)->t('Cannot generate more than 12 images at once'));
 		}
 		if ($nbImages < 1) {
-			throw new UserFacingProcessingException('numberOfImages is out of bounds', userFacingMessage: $this->l->t('Cannot generate less than 1 image'));
+			throw new UserFacingProcessingException('numberOfImages is out of bounds', userFacingMessage: $this->taskUserL10n->get($userId)->t('Cannot generate less than 1 image'));
 		}
 
 		$size = $this->service->getDefaultImageSize();
@@ -128,7 +129,7 @@ class TextToImageProvider implements ISynchronousWatermarkingProvider {
 		}
 		[$x, $y] = explode('x', $size, 2);
 		if ((int)$x > 4096 || (int)$y > 4096) {
-			throw new UserFacingProcessingException('size is out of bounds', userFacingMessage: $this->l->t('Cannot generate images larger than 4096x4096'));
+			throw new UserFacingProcessingException('size is out of bounds', userFacingMessage: $this->taskUserL10n->get($userId)->t('Cannot generate images larger than 4096x4096'));
 		}
 		$model = $this->model;
 
@@ -152,7 +153,7 @@ class TextToImageProvider implements ISynchronousWatermarkingProvider {
 
 			if (empty($urls) && empty($b64s)) {
 				$this->logger->warning('OpenAI/LocalAI\'s text to image generation failed: no image returned');
-				throw new ProcessingException('OpenAI/LocalAI\'s text to image generation failed: no image returned');
+				throw new UserFacingProcessingException('OpenAI/LocalAI\'s text to image generation failed: no image returned', userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 			}
 			$client = $this->clientService->newClient();
 			$requestOptions = $this->openAiAPIService->getImageRequestOptions($userId, $this->service);
@@ -176,7 +177,7 @@ class TextToImageProvider implements ISynchronousWatermarkingProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning('OpenAI/LocalAI\'s text to image generation failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ProcessingException('OpenAI/LocalAI\'s text to image generation failed with: ' . $e->getMessage());
+			throw new UserFacingProcessingException('OpenAI/LocalAI\'s text to image generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 	}
 }

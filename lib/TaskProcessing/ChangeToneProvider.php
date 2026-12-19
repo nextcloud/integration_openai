@@ -12,9 +12,9 @@ namespace OCA\OpenAi\TaskProcessing;
 use OCA\OpenAi\Service\ChunkService;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\IProvider;
 use OCP\TaskProcessing\ISynchronousOptionsAwareProvider;
@@ -32,6 +32,7 @@ class ChangeToneProvider implements IProvider, ISynchronousOptionsAwareProvider 
 		private ChunkService $chunkService,
 		private ServiceConfig $service,
 		private string $model,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -121,7 +122,7 @@ class ChangeToneProvider implements IProvider, ISynchronousOptionsAwareProvider 
 		$startTime = time();
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new ProcessingException('Invalid input text');
+			throw new UserFacingProcessingException('Invalid input text', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied input is invalid'));
 		}
 		$textInput = $input['input'];
 		$toneInput = $input['tone'];
@@ -163,7 +164,7 @@ class ChangeToneProvider implements IProvider, ISynchronousOptionsAwareProvider 
 									'reasoning' => $streamedReasoning,
 								]);
 								if (!$running) {
-									throw new ProcessingException('OpenAI/LocalAI task cancelled');
+									throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 								}
 								$time = microtime(true);
 							}
@@ -174,7 +175,7 @@ class ChangeToneProvider implements IProvider, ISynchronousOptionsAwareProvider 
 								'reasoning' => $streamedReasoning,
 							]);
 							if (!$running) {
-								throw new ProcessingException('OpenAI/LocalAI task cancelled');
+								throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 							}
 						}
 						$returnValue = $chunks->getReturn();
@@ -192,12 +193,12 @@ class ChangeToneProvider implements IProvider, ISynchronousOptionsAwareProvider 
 			} catch (UserFacingProcessingException $e) {
 				throw $e;
 			} catch (\Throwable $e) {
-				throw new ProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage());
+				throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 			}
 			$progress += $increase;
 			$running = $reportProgress($progress);
 			if (!$running) {
-				throw new ProcessingException('OpenAI/LocalAI task cancelled');
+				throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 			}
 			if (count($reasoning) > 0) {
 				$fullReasoning .= array_pop($reasoning);
@@ -207,7 +208,7 @@ class ChangeToneProvider implements IProvider, ISynchronousOptionsAwareProvider 
 				continue;
 			}
 
-			throw new ProcessingException('No result in OpenAI/LocalAI response.');
+			throw new UserFacingProcessingException('No result in OpenAI/LocalAI response.', userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 		}
 		$endTime = time();
 		$this->openAiAPIService->updateExpTextProcessingTime($endTime - $startTime, $this->service);

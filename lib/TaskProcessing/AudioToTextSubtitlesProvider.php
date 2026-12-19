@@ -12,10 +12,10 @@ namespace OCA\OpenAi\TaskProcessing;
 use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCP\Files\File;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
-use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\FileShaped;
 use OCP\TaskProcessing\ISynchronousProvider;
@@ -33,6 +33,7 @@ class AudioToTextSubtitlesProvider implements ISynchronousProvider {
 		private IL10N $l,
 		private ServiceConfig $service,
 		private string $model,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -111,14 +112,14 @@ class AudioToTextSubtitlesProvider implements ISynchronousProvider {
 
 	public function process(?string $userId, array $input, callable $reportProgress): array {
 		if (!isset($input['input']) || !$input['input'] instanceof File || !$input['input']->isReadable()) {
-			throw new ProcessingException('Invalid input file');
+			throw new UserFacingProcessingException('Invalid input file', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied file input is invalid'));
 		}
 
 		$inputFile = $input['input'];
 		$format = $input['format'];
 		$language = $input['language'] ?? 'default';
 		if (!is_string($language)) {
-			throw new ProcessingException('Invalid language');
+			throw new UserFacingProcessingException('Invalid language', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied language is invalid'));
 		}
 
 		$model = $this->model;
@@ -130,7 +131,7 @@ class AudioToTextSubtitlesProvider implements ISynchronousProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning('OpenAI\'s Whisper transcription failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ProcessingException('OpenAI\'s Whisper transcription failed with: ' . $e->getMessage());
+			throw new UserFacingProcessingException('OpenAI\'s Whisper transcription failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 	}
 }
