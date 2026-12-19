@@ -13,6 +13,7 @@ use OCA\OpenAi\Service\ChunkService;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCA\OpenAi\Service\TranslateService;
 use OCA\OpenAi\Service\WatermarkingService;
 use OCP\Http\Client\IClientService;
@@ -42,6 +43,7 @@ class ProviderFactory {
 		private IFactory $l10nFactory,
 		private IL10N $l,
 		private LoggerInterface $logger,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -76,35 +78,38 @@ class ProviderFactory {
 	 */
 	private function getTextProviders(ServiceConfig $service, string $model): array {
 		$providers = [
-			new TextToTextProvider($this->openAiAPIService, $this->l, $service, $model),
-			new TextToTextChatProvider($this->openAiAPIService, $this->l, $service, $model),
-			new TextToTextChatWithToolsProvider($this->openAiAPIService, $this->l, $service, $model),
-			new SummaryProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model),
-			new HeadlineProvider($this->openAiAPIService, $this->l, $service, $model),
-			new TopicsProvider($this->openAiAPIService, $this->l, $this->chunkService, $this->logger, $service, $model),
-			new ContextWriteProvider($this->openAiAPIService, $this->chunkService, $this->l, $service, $model),
-			new ReformulateProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model),
-			new TextToTextImproveProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model),
-			new EmojiProvider($this->openAiAPIService, $this->l, $service, $model),
-			new ChangeToneProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model),
-			new ProofreadProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model),
+			new TextToTextProvider($this->openAiAPIService, $this->l, $service, $model, $this->taskUserL10n),
+			new TextToTextChatProvider($this->openAiAPIService, $this->l, $service, $model, $this->taskUserL10n),
+			new TextToTextChatWithToolsProvider($this->openAiAPIService, $this->l, $service, $model, $this->taskUserL10n),
+			new SummaryProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model, $this->taskUserL10n),
+			new HeadlineProvider($this->openAiAPIService, $this->l, $service, $model, $this->taskUserL10n),
+			new TopicsProvider($this->openAiAPIService, $this->l, $this->chunkService, $this->logger, $service, $model, $this->taskUserL10n),
+			new ContextWriteProvider($this->openAiAPIService, $this->chunkService, $this->l, $service, $model, $this->taskUserL10n),
+			new ReformulateProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model, $this->taskUserL10n),
+			new TextToTextImproveProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model, $this->taskUserL10n),
+			new EmojiProvider($this->openAiAPIService, $this->l, $service, $model, $this->taskUserL10n),
+			new ChangeToneProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model, $this->taskUserL10n),
+			new ProofreadProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $model, $this->taskUserL10n),
 			new MultimodalChatWithToolsProvider(
 				$this->openAiAPIService, $this->l, $this->logger, $this->watermarkingService, $service, $model,
+				$this->taskUserL10n,
 			),
 		];
 		if ($service->getTranslationEnabled()) {
 			$providers[] = new TranslateProvider(
 				$this->openAiAPIService, $this->l, $this->translateService, $service, $model,
+				$this->taskUserL10n,
 			);
 		}
 		if (class_exists('OCP\\TaskProcessing\\TaskTypes\\TextToTextReformatParagraphs')) {
 			$providers[] = new ReformatParagraphsProvider(
 				$this->openAiAPIService, $this->l, $this->chunkService, $service, $model,
+				$this->taskUserL10n,
 			);
 		}
 		if ($service->getMultimodalImageEnabled()) {
-			$providers[] = new ImageToTextOcrProvider($this->openAiAPIService, $this->l, $this->logger, $service, $model);
-			$providers[] = new AnalyzeImagesProvider($this->openAiAPIService, $this->l, $this->logger, $service, $model);
+			$providers[] = new ImageToTextOcrProvider($this->openAiAPIService, $this->l, $this->logger, $service, $model, $this->taskUserL10n);
+			$providers[] = new AnalyzeImagesProvider($this->openAiAPIService, $this->l, $this->logger, $service, $model, $this->taskUserL10n);
 		}
 		// The integrated audio-in/audio-out chat endpoint needs the input
 		// transcript, which is a separate speech-to-text request
@@ -117,6 +122,7 @@ class ProviderFactory {
 			$providers[] = new AudioToAudioChatProvider(
 				$this->openAiAPIService, $this->l, $this->logger, $service, $model,
 				$sttModel, $service->getFirstModel(ServiceConfig::MODALITY_TTS),
+				$this->taskUserL10n,
 			);
 		}
 		return $providers;
@@ -131,6 +137,7 @@ class ProviderFactory {
 		$textToImage = new TextToImageProvider(
 			$this->openAiAPIService, $this->l, $this->logger, $this->clientService,
 			$this->watermarkingService, $service, $model,
+			$this->taskUserL10n,
 		);
 		$providers = [$textToImage];
 		// The prompt improvement needs a text model of the same service
@@ -138,13 +145,14 @@ class ProviderFactory {
 		if ($textModel !== null) {
 			$providers[] = new TextToImageImprovedPromptProvider(
 				$textToImage,
-				new TextToTextProvider($this->openAiAPIService, $this->l, $service, $textModel),
+				new TextToTextProvider($this->openAiAPIService, $this->l, $service, $textModel, $this->taskUserL10n),
 				$this->logger, $this->l, $this->openAiAPIService, $service,
 			);
 		}
 		$providers[] = new ImageToImageProvider(
 			$this->openAiAPIService, $this->l, $this->logger, $this->clientService,
 			$this->watermarkingService, $service, $model,
+			$this->taskUserL10n,
 		);
 		return $providers;
 	}
@@ -155,11 +163,12 @@ class ProviderFactory {
 	 * @return IProvider[]
 	 */
 	private function getSttProviders(ServiceConfig $service, string $model): array {
-		$audioToText = new AudioToTextProvider($this->openAiAPIService, $this->logger, $this->l, $service, $model);
+		$audioToText = new AudioToTextProvider($this->openAiAPIService, $this->logger, $this->l, $service, $model, $this->taskUserL10n);
 		$providers = [$audioToText];
 		if (class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToTextSubtitles')) {
 			$providers[] = new AudioToTextSubtitlesProvider(
 				$this->openAiAPIService, $this->logger, $this->l, $service, $model,
+				$this->taskUserL10n,
 			);
 		}
 
@@ -171,7 +180,7 @@ class ProviderFactory {
 		if (class_exists('OCP\\TaskProcessing\\TaskTypes\\TextToTextReformatParagraphs')) {
 			$providers[] = new AudioToTextEnhancedProvider(
 				$audioToText,
-				new ReformatParagraphsProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $textModel),
+				new ReformatParagraphsProvider($this->openAiAPIService, $this->l, $this->chunkService, $service, $textModel, $this->taskUserL10n),
 				$this->openAiAPIService, $this->logger, $this->l, $service,
 			);
 		}
@@ -182,6 +191,7 @@ class ProviderFactory {
 				$this->openAiAPIService, $this->translateService, $this->watermarkingService,
 				$this->logger, $this->l10nFactory, $this->l, $this->userManager,
 				$service, $model, $textModel, $ttsModel,
+				$this->taskUserL10n,
 			);
 		}
 		return $providers;
@@ -197,6 +207,7 @@ class ProviderFactory {
 			new TextToSpeechProvider(
 				$this->openAiAPIService, $this->l, $this->logger,
 				$this->watermarkingService, $service, $model,
+				$this->taskUserL10n,
 			),
 		];
 	}
