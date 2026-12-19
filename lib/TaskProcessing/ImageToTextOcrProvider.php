@@ -130,7 +130,7 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 				'Filesize of input files too large. Max is 50MB',
 				0,
 				null,
-				$this->l->t('The total size of the input files is too large. A maximum of 50MB is allowed.'),
+				$this->taskUserL10n->get($userId)->t('The total size of the input files is too large. A maximum of 50MB is allowed.'),
 			);
 		}
 

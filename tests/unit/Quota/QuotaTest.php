@@ -104,7 +104,6 @@ class QuotaTest extends TestCase {
 			),
 			new ContentChunkParserService(),
 			new OpenAiFileService(
-				$this->createMock(IL10N::class),
 				$this->createMock(\OCP\Files\IRootFolder::class),
 				$this->createMock(\OCP\TaskProcessing\IManager::class),
 				$this->createMock(LoggerInterface::class),
