@@ -11,12 +11,15 @@ namespace OCA\OpenAi\Tests\Unit\Service;
 
 use OCA\OpenAi\Service\AudioTranscodingService;
 use OCA\OpenAi\Service\FileFormatDetector;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCP\Files\File;
 use OCP\IAppConfig;
 use OCP\IBinaryFinder;
 use OCP\IConfig;
 use OCP\IL10N;
 use OCP\ITempManager;
+use OCP\IUserManager;
+use OCP\L10N\IFactory;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -89,8 +92,9 @@ class AudioTranscodingServiceTest extends TestCase {
 		$config->method('getSystemValueString')->with('preview_ffmpeg_path', '')->willReturn($ffmpegPath);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
+		$taskUserL10n = new TaskUserL10n($this->createMock(IUserManager::class), $this->createMock(IFactory::class), $l10n);
 		return new AudioTranscodingService(
-			$this->binaryFinder, $config, $tempManager ?? $this->tempManager, $l10n, $this->logger, $this->appConfig,
+			$this->binaryFinder, $config, $tempManager ?? $this->tempManager, $taskUserL10n, $this->logger, $this->appConfig,
 		);
 	}
 

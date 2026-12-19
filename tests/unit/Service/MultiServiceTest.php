@@ -101,7 +101,8 @@ class MultiServiceTest extends TestCase {
 		$config->method('getSystemValueString')->willReturn('');
 		$this->openAiApiService = $this->createApiService(new AudioTranscodingService(
 			$binaryFinder, $config, \OCP\Server::get(\OCP\ITempManager::class),
-			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
 			$this->createMock(\OCP\IAppConfig::class),
 		));
 	}
@@ -125,7 +126,6 @@ class MultiServiceTest extends TestCase {
 			),
 			new ContentChunkParserService(),
 			new OpenAiFileService(
-				$this->createMock(\OCP\IL10N::class),
 				$this->createMock(\OCP\Files\IRootFolder::class),
 				$this->createMock(\OCP\TaskProcessing\IManager::class),
 				$this->createMock(\Psr\Log\LoggerInterface::class),

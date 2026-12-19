@@ -115,7 +115,7 @@ class TranslateProvider implements IProvider, ISynchronousOptionsAwareProvider {
 			throw new UserFacingProcessingException('Invalid input text', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied input is invalid'));
 		}
 		if (empty($input['input'])) {
-			throw new UserFacingProcessingException($this->l->t('Input text cannot be empty'));
+			throw new UserFacingProcessingException('Input text cannot be empty', userFacingMessage: $this->taskUserL10n->get($userId)->t('Input text cannot be empty'));
 		}
 		$inputText = $input['input'];
 

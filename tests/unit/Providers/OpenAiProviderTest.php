@@ -129,7 +129,8 @@ class OpenAiProviderTest extends TestCase {
 		$config->method('getSystemValueString')->willReturn('');
 		$audioTranscodingService = new \OCA\OpenAi\Service\AudioTranscodingService(
 			$binaryFinder, $config, \OCP\Server::get(\OCP\ITempManager::class),
-			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
 			$this->createMock(\OCP\IAppConfig::class),
 		);
 		$this->openAiApiService = new OpenAiAPIService(
@@ -142,7 +143,6 @@ class OpenAiProviderTest extends TestCase {
 			$this->streamingService,
 			$this->contentChunkParserService,
 			new OpenAiFileService(
-				$this->createMock(\OCP\IL10N::class),
 				$this->rootFolder,
 				$this->createMock(\OCP\TaskProcessing\IManager::class),
 				$this->createMock(\Psr\Log\LoggerInterface::class),

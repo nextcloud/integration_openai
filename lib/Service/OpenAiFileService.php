@@ -15,7 +15,6 @@ use OCA\OpenAi\Vendor\Smalot\PdfParser\Parser;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotPermittedException;
-use OCP\IL10N;
 use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
@@ -73,7 +72,6 @@ class OpenAiFileService {
 	];
 
 	public function __construct(
-		private IL10N $l10n,
 		private IRootFolder $rootFolder,
 		private ITaskProcessingManager $taskProcessingManager,
 		private LoggerInterface $logger,
@@ -165,7 +163,7 @@ class OpenAiFileService {
 				'Filesize of input files too large. Max is 50MB',
 				0,
 				null,
-				$this->l10n->t('The size of the input file is too large. A maximum of 50MB is allowed.'),
+				$this->taskUserL10n->get($userId)->t('The size of the input file is too large. A maximum of 50MB is allowed.'),
 			);
 		}
 
@@ -175,32 +173,32 @@ class OpenAiFileService {
 			$fileType = mime_content_type($file->fopen('rb'));
 		}
 		if (str_starts_with($fileType, 'image/')) {
-			return $this->buildImageContent($file, $fileType, $service);
+			return $this->buildImageContent($file, $fileType, $service, $userId);
 			// OpenAI only supports this for very specific models and support is not that common
 		} elseif (str_starts_with($fileType, 'audio/')) {
 			return $this->buildAudioContent($file, $fileType, $service, $userId);
 			// OpenAI does not currently support video attachments
 		} elseif (str_starts_with($fileType, 'video/')) {
-			return $this->buildVideoContent($file, $fileType, $service);
+			return $this->buildVideoContent($file, $fileType, $service, $userId);
 		} elseif ($fileType === 'application/pdf') {
 			return $this->buildDocumentContent($file, $fileType, $service);
 		} elseif ($fileType === 'text/rtf') {
 			return $this->buildRtfContent($file);
 		} else {
-			return $this->buildTextContent($file, $fileType);
+			return $this->buildTextContent($file, $fileType, $userId);
 		}
 	}
 
 	/**
 	 * @return list<array{type: string, image_url: array{url: string}}>
 	 */
-	private function buildImageContent(File $file, string $fileType, ServiceConfig $service): array {
+	private function buildImageContent(File $file, string $fileType, ServiceConfig $service, ?string $userId): array {
 		if (!$service->getMultimodalImageEnabled()) {
 			throw new UserFacingProcessingException(
 				'Image attachments are disabled',
 				0,
 				null,
-				$this->l10n->t('Image attachments are unsupported.'),
+				$this->taskUserL10n->get($userId)->t('Image attachments are unsupported.'),
 			);
 		}
 		if ($service->isUsingOpenAi() && !in_array($fileType, self::VALID_IMAGE_MIME_TYPES, true)) {
@@ -208,7 +206,7 @@ class OpenAiFileService {
 				'Invalid input file type for OpenAI ' . $fileType,
 				0,
 				null,
-				$this->l10n->t('Invalid input file type "%1$s".', [$fileType]),
+				$this->taskUserL10n->get($userId)->t('Invalid input file type "%1$s".', [$fileType]),
 			);
 		}
 		return [[
@@ -229,7 +227,7 @@ class OpenAiFileService {
 					'Audio attachments are disabled',
 					0,
 					null,
-					$this->l10n->t('Audio attachments are unsupported.'),
+					$this->taskUserL10n->get($userId)->t('Audio attachments are unsupported.'),
 				);
 			}
 			$customTaskID = 'multimodal_fallback:' . $file->getId();
@@ -256,7 +254,7 @@ class OpenAiFileService {
 						'Failed to transcribe audio',
 						0,
 						null,
-						$this->l10n->t('Failed to transcribe audio.'),
+						$this->taskUserL10n->get($userId)->t('Failed to transcribe audio.'),
 					);
 				}
 			}
@@ -265,7 +263,7 @@ class OpenAiFileService {
 					'Failed to transcribe audio',
 					0,
 					null,
-					$this->l10n->t('Failed to transcribe audio.'),
+					$this->taskUserL10n->get($userId)->t('Failed to transcribe audio.'),
 				);
 			}
 			return [[
@@ -279,7 +277,7 @@ class OpenAiFileService {
 				'Invalid input file type for OpenAI ' . $fileType,
 				0,
 				null,
-				$this->l10n->t('Invalid input file type "%1$s".', [$fileType]),
+				$this->taskUserL10n->get($userId)->t('Invalid input file type "%1$s".', [$fileType]),
 			);
 		}
 		$format = self::SUPPORTED_INPUT_AUDIO_FORMATS[$fileType];
@@ -295,13 +293,13 @@ class OpenAiFileService {
 	/**
 	 * @return list<array{type: string, video_url: array{url: string}}>
 	 */
-	private function buildVideoContent(File $file, string $fileType, ServiceConfig $service): array {
+	private function buildVideoContent(File $file, string $fileType, ServiceConfig $service, ?string $userId): array {
 		if (!$service->getMultimodalVideoEnabled()) {
 			throw new UserFacingProcessingException(
 				'Video attachments are disabled',
 				0,
 				null,
-				$this->l10n->t('Video attachments are unsupported.'),
+				$this->taskUserL10n->get($userId)->t('Video attachments are unsupported.'),
 			);
 		}
 		return [[
@@ -362,14 +360,14 @@ class OpenAiFileService {
 	/**
 	 * @return list<array{type: string, text: string}>
 	 */
-	private function buildTextContent(File $file, string $fileType): array {
+	private function buildTextContent(File $file, string $fileType, ?string $userId): array {
 		// Sanity check that this isn't a binary
 		if (!str_starts_with($fileType, 'text/') && !in_array($fileType, self::VALID_TEXT_MIME_TYPES, true)) {
 			throw new UserFacingProcessingException(
 				'Invalid input file type: ' . $fileType,
 				0,
 				null,
-				$this->l10n->t('Invalid input file type: "%1$s".', [$fileType]),
+				$this->taskUserL10n->get($userId)->t('Invalid input file type: "%1$s".', [$fileType]),
 			);
 		}
 		return [[
