@@ -870,7 +870,7 @@ class OpenAiAPIService {
 		$uploadLimit = $service->getTranscriptionUploadLimitBytes();
 		$parts = [];
 		try {
-			foreach ($this->audioTranscodingService->prepareForTranscription($file, $service->getTranscriptionChunkSeconds()) as $chunk) {
+			foreach ($this->audioTranscodingService->prepareForTranscription($file, $service->getTranscriptionChunkSeconds(), $userId) as $chunk) {
 				if ($uploadLimit !== null && $chunk['size'] > $uploadLimit) {
 					throw new UserFacingProcessingException(
 						'Audio of ' . $chunk['size'] . ' bytes exceeds the upload limit of ' . $service->getDisplayName() . ' (' . $uploadLimit . ' bytes)',
@@ -1218,7 +1218,7 @@ class OpenAiAPIService {
 				'IONOS image editing supports only one input image',
 				0,
 				null,
-				$this->l10n->t('Only one input image is supported.'),
+				$this->taskUserL10n->get($userId)->t('Only one input image is supported.'),
 			);
 		}
 
@@ -1489,7 +1489,12 @@ class OpenAiAPIService {
 			];
 
 			if ($serviceUrl === Application::OPENAI_API_BASE_URL && $apiKey === '') {
-				return ['error' => 'An API key is required for api.openai.com'];
+				throw new UserFacingProcessingException(
+					'An API key is required for api.openai.com',
+					Http::STATUS_UNAUTHORIZED,
+					null,
+					$this->taskUserL10n->get($userId)->t('%s API error: no API key is configured. Contact your system administrator.', [$service->getDisplayName()]),
+				);
 			}
 
 			if (!$service->usesBasicAuth()) {
@@ -1559,14 +1564,24 @@ class OpenAiAPIService {
 			} elseif ($method === 'DELETE') {
 				$response = $this->client->delete($url, $options);
 			} else {
-				return ['error' => $this->l10n->t('Bad HTTP method')];
+				throw new UserFacingProcessingException(
+					'Bad HTTP method',
+					0,
+					null,
+					$this->taskUserL10n->get($userId)->t('Internal server error'),
+				);
 			}
 			$body = $response->getBody();
 			$respCode = $response->getStatusCode();
 			$contentTypeHeader = $response->getHeader('Content-Type');
 
 			if ($respCode >= 400) {
-				return ['error' => $this->l10n->t('Bad credentials')];
+				throw new UserFacingProcessingException(
+					'API request error: HTTP ' . $respCode,
+					$respCode,
+					null,
+					$this->taskUserL10n->get($userId)->t('%s API error: the request could not be processed. It may be temporarily unavailable.', [$service->getDisplayName()]),
+				);
 			}
 			if (str_starts_with(strtolower($contentTypeHeader), 'application/json')) {
 				if (is_resource($body)) {
@@ -1574,12 +1589,22 @@ class OpenAiAPIService {
 				}
 				if (!is_string($body)) {
 					$this->logger->warning('Could not read the JSON response body', ['body_type' => gettype($body)]);
-					return ['error' => 'Could not read the JSON response body'];
+					throw new UserFacingProcessingException(
+						'Could not read the JSON response body',
+						0,
+						null,
+						$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+					);
 				}
 				$parsedBody = json_decode($body, true);
 				if ($parsedBody === null) {
 					$this->logger->warning('Could not JSON parse the response', ['body' => $body]);
-					return ['error' => 'Could not JSON parse the response'];
+					throw new UserFacingProcessingException(
+						'Could not JSON parse the response',
+						0,
+						null,
+						$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+					);
 				}
 				if ($stream) {
 					return [
@@ -1634,7 +1659,7 @@ class OpenAiAPIService {
 			}
 			$errorMessage = (
 				$e->getResponse()->getStatusCode() === 401
-					? $this->l10n->t('Invalid API Key/Basic Auth: ')
+					? 'Invalid API Key/Basic Auth: '
 					: ''
 			) . (
 				isset($parsedResponseBody['error']) && isset($parsedResponseBody['error']['message'])
@@ -1643,27 +1668,27 @@ class OpenAiAPIService {
 			);
 			if ($e->getResponse()->getStatusCode() == 401 && $e->getResponse()->getStatusCode() < 500) {
 				throw new UserFacingProcessingException(
-					$this->l10n->t('API request error: ') . $errorMessage,
+					'API request error: ' . $errorMessage,
 					intval($e->getCode()),
 					userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: Invalid API key or invalid Basic Authentication. Contact your system administrator.', [$service->getDisplayName()]),
 				);
 			}
 			if ($e->getResponse()->getStatusCode() === Http::STATUS_REQUEST_ENTITY_TOO_LARGE) {
 				throw new UserFacingProcessingException(
-					$this->l10n->t('API request error: ') . $errorMessage,
+					'API request error: ' . $errorMessage,
 					intval($e->getCode()),
 					userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: The input is too large for the AI backend.', [$service->getDisplayName()]),
 				);
 			}
 			if ($e->getResponse()->getStatusCode() >= 500) {
 				throw new UserFacingProcessingException(
-					$this->l10n->t('API request error: ') . $errorMessage,
+					'API request error: ' . $errorMessage,
 					intval($e->getCode()),
 					userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$service->getDisplayName()]),
 				);
 			}
 			throw new Exception(
-				$this->l10n->t('API request error: ') . $errorMessage,
+				'API request error: ' . $errorMessage,
 				intval($e->getCode()),
 			);
 		} catch (ConnectException $e) {
@@ -1671,7 +1696,7 @@ class OpenAiAPIService {
 				$this->logger->warning('API connection error: ' . $e->getMessage(), ['exception' => $e]);
 			}
 			throw new UserFacingProcessingException(
-				$this->l10n->t('API connection error: ') . $e->getMessage(),
+				'API connection error: ' . $e->getMessage(),
 				intval($e->getCode()),
 				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not reachable. Contact your system administrator.', [$service->getDisplayName()]),
 			);

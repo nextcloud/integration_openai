@@ -149,7 +149,7 @@ class MultimodalChatWithToolsProvider implements IProvider, ISynchronousOptionsA
 				'Too many files. Max is ' . self::MAX_INPUT_ATTACHMENTS,
 				0,
 				null,
-				$this->l->t('Too many files given. A maximum of %d files is allowed.', [self::MAX_INPUT_ATTACHMENTS]),
+				$this->taskUserL10n->get($userId)->t('Too many files given. A maximum of %d files is allowed.', [self::MAX_INPUT_ATTACHMENTS]),
 			);
 		}
 
@@ -206,13 +206,19 @@ class MultimodalChatWithToolsProvider implements IProvider, ISynchronousOptionsA
 		} catch (\Throwable $e) {
 			throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
-		if (count($returnValue['messages']) > 0 || count($returnValue['tool_calls']) > 0 || count($returnValue['images']) > 0 || count($returnValue['audio_messages']) > 0) {
+		$messages = $returnValue['messages'] ?? [];
+		$toolCalls = $returnValue['tool_calls'] ?? [];
+		$images = $returnValue['images'] ?? [];
+		$audioMessages = $returnValue['audio_messages'] ?? [];
+		$reasoningMessages = $returnValue['reasoning_messages'] ?? [];
+
+		if (count($messages) > 0 || count($toolCalls) > 0 || count($images) > 0 || count($audioMessages) > 0) {
 			$endTime = time();
 			$this->openAiAPIService->updateExpTextProcessingTime($endTime - $startTime, $this->service);
 			$attachments = [];
 
 			// Handle image output
-			foreach ($returnValue['images'] as $image) {
+			foreach ($images as $image) {
 				// Currently only data URIs have been seen, but if a real URL is found we should support it
 				if ($image['type'] === 'image_url') {
 					$url = $image['image_url']['url'];
@@ -226,7 +232,7 @@ class MultimodalChatWithToolsProvider implements IProvider, ISynchronousOptionsA
 			}
 
 			// Handle audio output
-			foreach ($returnValue['audio_messages'] as $audioMessage) {
+			foreach ($audioMessages as $audioMessage) {
 				if (!isset($audioMessage['audio']['data']) || !is_string($audioMessage['audio']['data'])) {
 					continue;
 				}
@@ -234,10 +240,10 @@ class MultimodalChatWithToolsProvider implements IProvider, ISynchronousOptionsA
 			}
 
 			return [
-				'output' => array_pop($returnValue['messages']) ?? '',
+				'output' => array_pop($messages) ?? '',
 				'output_attachments' => $attachments,
-				'reasoning' => count($returnValue['reasoning_messages']) > 0 ? array_pop($returnValue['reasoning_messages']) : '',
-				'tool_calls' => array_pop($returnValue['tool_calls']) ?? '',
+				'reasoning' => count($reasoningMessages) > 0 ? array_pop($reasoningMessages) : '',
+				'tool_calls' => array_pop($toolCalls) ?? '',
 			];
 		}
 

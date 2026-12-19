@@ -23,6 +23,9 @@ use OCP\L10N\IFactory;
  */
 class TaskUserL10n {
 
+	/** @var array<string, IL10N> */
+	private array $cache = [];
+
 	public function __construct(
 		private IUserManager $userManager,
 		private IFactory $l10nFactory,
@@ -31,10 +34,16 @@ class TaskUserL10n {
 	}
 
 	public function get(?string $userId): IL10N {
-		$user = $userId === null ? null : $this->userManager->get($userId);
-		if ($user === null) {
+		if ($userId === null) {
 			return $this->l;
 		}
-		return $this->l10nFactory->get(Application::APP_ID, $this->l10nFactory->getUserLanguage($user));
+		if (!isset($this->cache[$userId])) {
+			$user = $this->userManager->get($userId);
+			if ($user === null) {
+				return $this->l;
+			}
+			$this->cache[$userId] = $this->l10nFactory->get(Application::APP_ID, $this->l10nFactory->getUserLanguage($user));
+		}
+		return $this->cache[$userId];
 	}
 }
