@@ -23,6 +23,7 @@ use OCA\OpenAi\Service\QuotaRuleService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
 use OCA\OpenAi\Service\StreamingService;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCA\OpenAi\Service\WatermarkingService;
 use OCA\OpenAi\TaskProcessing\AudioToTextProvider;
 use OCA\OpenAi\TaskProcessing\ImageToImageProvider;
@@ -128,13 +129,15 @@ class MultiServiceTest extends TestCase {
 				$this->createMock(\OCP\Files\IRootFolder::class),
 				$this->createMock(\OCP\TaskProcessing\IManager::class),
 				$this->createMock(\Psr\Log\LoggerInterface::class),
+				new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 			),
 			$this->createMock(\OCP\Notification\IManager::class),
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
 			$audioTranscodingService,
 			$this->clientService,
-			true
+			true,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $l10n),
 		);
 	}
 
@@ -196,6 +199,7 @@ class MultiServiceTest extends TestCase {
 			\OCP\Server::get(WatermarkingService::class),
 			$service,
 			self::SPEECH_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		// the provider is named after its model and the service it belongs to
@@ -246,6 +250,7 @@ class MultiServiceTest extends TestCase {
 			\OCP\Server::get(WatermarkingService::class),
 			$service,
 			self::IMAGE_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$inputText = 'This is a test prompt';
@@ -300,6 +305,7 @@ class MultiServiceTest extends TestCase {
 			\OCP\Server::get(WatermarkingService::class),
 			$service,
 			self::IMAGE_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$inputImage = file_get_contents(__DIR__ . '/../../res/trees.jpg');
@@ -381,6 +387,7 @@ class MultiServiceTest extends TestCase {
 			\OCP\Server::get(WatermarkingService::class),
 			$service,
 			self::IMAGE_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$inputImage = file_get_contents(__DIR__ . '/../../res/trees.jpg');
@@ -469,6 +476,7 @@ class MultiServiceTest extends TestCase {
 			$this->createMock(\OCP\IL10N::class),
 			$service,
 			self::TRANSCRIPTION_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$file = $this->createMock(\OCP\Files\File::class);
@@ -738,6 +746,7 @@ class MultiServiceTest extends TestCase {
 			\OCP\Server::get(WatermarkingService::class),
 			$service,
 			self::IMAGE_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$this->assertNotSame($makeProvider($first)->getId(), $makeProvider($second)->getId());

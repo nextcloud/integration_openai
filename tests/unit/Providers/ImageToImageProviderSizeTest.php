@@ -12,6 +12,7 @@ namespace OCA\OpenAi\Tests\Unit\Provider;
 use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCA\OpenAi\Service\WatermarkingService;
 use OCA\OpenAi\TaskProcessing\ImageToImageProvider;
 use OCP\Files\File;
@@ -197,6 +198,7 @@ class ImageToImageProviderSizeTest extends TestCase {
 			$watermarking,
 			$service,
 			$model,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 	}
 

@@ -13,6 +13,7 @@ use OCA\OpenAi\AppInfo\Application;
 use OCA\OpenAi\Service\FileFormatDetector;
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCA\OpenAi\Service\WatermarkingService;
 use OCP\Files\File;
 use OCP\Http\Client\IClientService;
@@ -44,6 +45,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 		private WatermarkingService $watermarkingService,
 		private ServiceConfig $service,
 		private string $model,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -115,11 +117,11 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 		$includeWatermark = $options->getIncludeWatermarks();
 
 		if (!isset($input['input']) || !is_array($input['input']) || $input['input'] === []) {
-			throw new UserFacingProcessingException('Invalid input files', userFacingMessage: $this->l->t('The supplied file input is invalid'));
+			throw new UserFacingProcessingException('Invalid input files', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied file input is invalid'));
 		}
 
 		if (!isset($input['prompt']) || !is_string($input['prompt'])) {
-			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->l->t('The supplied prompt is invalid'));
+			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied prompt is invalid'));
 		}
 		$prompt = $input['prompt'];
 
@@ -152,7 +154,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 
 		foreach ($input['input'] as $inputFile) {
 			if (!$inputFile instanceof File || !$inputFile->isReadable()) {
-				throw new UserFacingProcessingException('Invalid input file', userFacingMessage: $this->l->t('The supplied file input is invalid'));
+				throw new UserFacingProcessingException('Invalid input file', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied file input is invalid'));
 			}
 			if ($inputFile->getSize() > self::MAX_FILE_SIZE_BYTES) {
 				throw new UserFacingProcessingException(
@@ -206,7 +208,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 
 			if (empty($urls) && empty($b64s)) {
 				$this->logger->warning('OpenAI/LocalAI\'s image to image generation failed: no image returned');
-				throw new UserFacingProcessingException('OpenAI/LocalAI\'s image to image generation failed: no image returned', userFacingMessage: $this->l->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
+				throw new UserFacingProcessingException('OpenAI/LocalAI\'s image to image generation failed: no image returned', userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 			}
 
 			$image = null;
@@ -227,7 +229,7 @@ class ImageToImageProvider implements ISynchronousOptionsAwareProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning('OpenAI/LocalAI\'s image to image generation failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new UserFacingProcessingException('OpenAI/LocalAI\'s image to image generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
+			throw new UserFacingProcessingException('OpenAI/LocalAI\'s image to image generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 	}
 

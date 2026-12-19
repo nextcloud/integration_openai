@@ -77,6 +77,7 @@ class OpenAiFileService {
 		private IRootFolder $rootFolder,
 		private ITaskProcessingManager $taskProcessingManager,
 		private LoggerInterface $logger,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -99,7 +100,7 @@ class OpenAiFileService {
 			$files = $this->taskProcessingManager->extractFileIdsFromTask($task);
 
 			if (array_search($fileId, $files, true) === false) {
-				throw new UserFacingProcessingException('File does not exist', userFacingMessage: $this->l10n->t('The input file does not exist'));
+				throw new UserFacingProcessingException('File does not exist', userFacingMessage: $this->taskUserL10n->get($userId)->t('The input file does not exist'));
 			}
 			$file = $this->rootFolder->getFirstNodeById($fileId);
 
@@ -126,7 +127,7 @@ class OpenAiFileService {
 	 */
 	public function buildFileContentFromFile(?File $file, ServiceConfig $service, ?string $userId = null, bool $includeFileId = false): array {
 		if (!$file instanceof File || !$file->isReadable()) {
-			throw new UserFacingProcessingException('File is not readable', userFacingMessage: $this->l10n->t('The input file could not be read'));
+			throw new UserFacingProcessingException('File is not readable', userFacingMessage: $this->taskUserL10n->get($userId)->t('The input file could not be read'));
 		}
 		$content = $this->buildContentForFileType($file, $service, $userId);
 		if ($includeFileId && $this->isInUserFolder($file, $userId)) {

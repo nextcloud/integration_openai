@@ -11,6 +11,7 @@ namespace OCA\OpenAi\TaskProcessing;
 
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
 use OCP\TaskProcessing\Exception\ProcessingException;
@@ -31,6 +32,7 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 		private LoggerInterface $logger,
 		private ServiceConfig $service,
 		private string $model,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -97,14 +99,14 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 		$preferStreaming = $options->getPreferStreaming();
 
 		if (!$this->service->isUsingOpenAi() && !$this->service->getChatEndpointEnabled()) {
-			throw new UserFacingProcessingException('Must support chat completion endpoint', userFacingMessage: $this->l->t('The configured AI service does not support chat completion. Contact your system administrator.'));
+			throw new UserFacingProcessingException('Must support chat completion endpoint', userFacingMessage: $this->taskUserL10n->get($userId)->t('The configured AI service does not support chat completion. Contact your system administrator.'));
 		}
 
 		if (!isset($input['input']) || !is_array($input['input'])) {
-			throw new UserFacingProcessingException('Invalid file list', userFacingMessage: $this->l->t('The supplied file input is invalid'));
+			throw new UserFacingProcessingException('Invalid file list', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied file input is invalid'));
 		}
 		if (count($input['input']) === 0) {
-			throw new UserFacingProcessingException('Invalid file list', userFacingMessage: $this->l->t('The supplied file input is invalid'));
+			throw new UserFacingProcessingException('Invalid file list', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied file input is invalid'));
 		}
 
 		$files = $input['input'];
@@ -158,7 +160,7 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 								'output' => $streamedOutputs,
 							]);
 							if (!$running) {
-								throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
+								throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 							}
 							$time = microtime(true);
 						}
@@ -168,7 +170,7 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 							'output' => $streamedOutputs,
 						]);
 						if (!$running) {
-							throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
+							throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 						}
 					}
 					$returnValue = $chunks->getReturn();
@@ -193,7 +195,7 @@ class ImageToTextOcrProvider implements IProvider, ISynchronousOptionsAwareProvi
 				throw $e;
 			} catch (\Throwable $e) {
 				$this->logger->warning('OpenAI/LocalAI\'s OCR failed with: ' . $e->getMessage(), ['exception' => $e]);
-				throw new UserFacingProcessingException('OpenAI/LocalAI\'s OCR failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
+				throw new UserFacingProcessingException('OpenAI/LocalAI\'s OCR failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 			}
 			$fileIndex++;
 		}

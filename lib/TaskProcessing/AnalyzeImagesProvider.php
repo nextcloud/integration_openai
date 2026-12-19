@@ -11,6 +11,7 @@ namespace OCA\OpenAi\TaskProcessing;
 
 use OCA\OpenAi\Service\OpenAiAPIService;
 use OCA\OpenAi\Service\ServiceConfig;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCP\IL10N;
 use OCP\TaskProcessing\EShapeType;
 use OCP\TaskProcessing\Exception\UserFacingProcessingException;
@@ -29,6 +30,7 @@ class AnalyzeImagesProvider implements IProvider, ISynchronousOptionsAwareProvid
 		private LoggerInterface $logger,
 		private ServiceConfig $service,
 		private string $model,
+		private TaskUserL10n $taskUserL10n,
 	) {
 	}
 
@@ -104,18 +106,18 @@ class AnalyzeImagesProvider implements IProvider, ISynchronousOptionsAwareProvid
 		$preferStreaming = $options->getPreferStreaming();
 
 		if (!$this->service->isUsingOpenAi() && !$this->service->getChatEndpointEnabled()) {
-			throw new UserFacingProcessingException('Must support chat completion endpoint', userFacingMessage: $this->l->t('The configured AI service does not support chat completion. Contact your system administrator.'));
+			throw new UserFacingProcessingException('Must support chat completion endpoint', userFacingMessage: $this->taskUserL10n->get($userId)->t('The configured AI service does not support chat completion. Contact your system administrator.'));
 		}
 
 		$history = [];
 
 		if (!isset($input['images']) || !is_array($input['images'])) {
-			throw new UserFacingProcessingException('Invalid file list', userFacingMessage: $this->l->t('The supplied file input is invalid'));
+			throw new UserFacingProcessingException('Invalid file list', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied file input is invalid'));
 		}
 		$images = $input['images'];
 
 		if (!isset($input['input']) || !is_string($input['input'])) {
-			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->l->t('The supplied prompt is invalid'));
+			throw new UserFacingProcessingException('Invalid prompt', userFacingMessage: $this->taskUserL10n->get($userId)->t('The supplied prompt is invalid'));
 		}
 		$prompt = $input['input'];
 
@@ -164,7 +166,7 @@ class AnalyzeImagesProvider implements IProvider, ISynchronousOptionsAwareProvid
 							'reasoning' => $streamedReasoning,
 						]);
 						if (!$running) {
-							throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
+							throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 						}
 						$time = microtime(true);
 					}
@@ -175,7 +177,7 @@ class AnalyzeImagesProvider implements IProvider, ISynchronousOptionsAwareProvid
 						'reasoning' => $streamedReasoning,
 					]);
 					if (!$running) {
-						throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->l->t('The task was cancelled'));
+						throw new UserFacingProcessingException('OpenAI/LocalAI task cancelled', userFacingMessage: $this->taskUserL10n->get($userId)->t('The task was cancelled'));
 					}
 				}
 				$returnValue = $chunks->getReturn();
@@ -194,12 +196,12 @@ class AnalyzeImagesProvider implements IProvider, ISynchronousOptionsAwareProvid
 				];
 			}
 
-			throw new UserFacingProcessingException('No result in OpenAI/LocalAI response.', userFacingMessage: $this->l->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
+			throw new UserFacingProcessingException('No result in OpenAI/LocalAI response.', userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend did not return a result. It may be temporarily unavailable.', [$this->service->getDisplayName()]));
 		} catch (UserFacingProcessingException $e) {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning('OpenAI/LocalAI\'s image question generation failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new UserFacingProcessingException('OpenAI/LocalAI\'s image question generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->l->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
+			throw new UserFacingProcessingException('OpenAI/LocalAI\'s image question generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
 		}
 	}
 }
