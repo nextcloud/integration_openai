@@ -1641,14 +1641,19 @@ class OpenAiProviderTest extends TestCase {
 		$inputText = str_repeat('This is a test sentence. ', 190);
 
 		$makeId3v2 = static fn (): string => "ID3\x04\x00\x00\x00\x00\x00\x14" . str_repeat('T', 20);
-		// MPEG-1 Layer III stereo at 128 kbps/44100 Hz: a 417-byte frame whose
-		// Xing marker sits at offset 32 indexes only this part's frames
-		$xingFrame = "\xFF\xFB\x90\x00" . str_repeat("\x00", 28) . 'Xing' . str_repeat("\x00", 417 - 36);
-		$firstPart = $makeId3v2() . $xingFrame . "\xFF\xFB" . 'audio-bytes-0';
+		// MPEG-1 Layer III at 128 kbps/44100 Hz: a 417-byte frame whose Xing
+		// marker indexes only this part's frames. Its offset from the frame
+		// start follows the channel mode in the fourth header byte: 36 for
+		// stereo, 21 for mono.
+		$xingFrames = [
+			'stereo' => "\xFF\xFB\x90\x00" . str_repeat("\x00", 32) . 'Xing' . str_repeat("\x00", 417 - 40),
+			'mono' => "\xFF\xFB\x90\xC0" . str_repeat("\x00", 17) . 'Xing' . str_repeat("\x00", 417 - 25),
+		];
+		$firstPart = '';
 		$secondPart = $makeId3v2() . "\xFF\xFB" . 'audio-bytes-1';
 
 		$callIndex = 0;
-		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $firstPart, $secondPart) {
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, &$firstPart, $secondPart) {
 			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
 			$iResponse->method('getBody')->willReturn($callIndex === 0 ? $firstPart : $secondPart);
 			$iResponse->method('getStatusCode')->willReturn(200);
@@ -1656,16 +1661,51 @@ class OpenAiProviderTest extends TestCase {
 			return $iResponse;
 		});
 
-		$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+		foreach ($xingFrames as $channelMode => $xingFrame) {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+			$firstPart = $makeId3v2() . $xingFrame . "\xFF\xFB" . 'audio-bytes-0';
+			$callIndex = 0;
 
-		// the first part's tag stays as the file metadata but its stale frame
-		// index does not survive the join
-		$this->assertSame(
-			$makeId3v2() . "\xFF\xFB" . 'audio-bytes-0' . "\xFF\xFB" . 'audio-bytes-1',
-			$result['speech']->getData(),
-		);
+			$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+			// the first part's tag stays as the file metadata but its stale
+			// frame index does not survive the join
+			$this->assertSame(
+				$makeId3v2() . "\xFF\xFB" . 'audio-bytes-0' . "\xFF\xFB" . 'audio-bytes-1',
+				$result['speech']->getData(),
+				"The $channelMode part's Xing frame must be dropped",
+			);
+		}
 
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderRejectsACharacterWiderThanTheInputLimit(): void {
+		// A byte limit below one character's width can never be met: the
+		// provider rejects the input rather than sending an oversized request
+		$service = $this->service->with(['tts_input_limit' => 1]);
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		$this->iClient->expects($this->never())->method('post');
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => 'én én én én én'], fn () => true);
+			$this->fail('A character wider than the speech input limit must be rejected');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('wider', $e->getMessage());
+		}
 	}
 
 	public function testTextToSpeechProviderRejectsNonMp3Parts(): void {

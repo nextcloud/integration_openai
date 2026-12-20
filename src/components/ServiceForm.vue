@@ -388,7 +388,7 @@
 								class="input"
 								type="number"
 								:label="t('integration_openai', 'Max characters per speech request')"
-								@update:model-value="onInput({ tts_input_limit: parseInt($event) || 0 })" />
+								@update:model-value="onTtsInputLimitInput" />
 							<NcButton variant="tertiary"
 								:title="t('integration_openai', 'Longer inputs are synthesized in parts which are concatenated (0 means the service accepts any length)')">
 								<template #icon>
@@ -659,6 +659,13 @@ export default {
 			if (this.llmExtraParamsValid) {
 				this.onInput({ llm_extra_params: this.llmExtraParams.trim() })
 			}
+		},
+		onTtsInputLimitInput(value) {
+			const text = String(value ?? '').trim()
+			const parsed = parseInt(text)
+			// a cleared or unparseable limit stays unset: it follows the
+			// service URL (4096 on the OpenAI API, no limit elsewhere)
+			this.onInput({ tts_input_limit: text === '' || Number.isNaN(parsed) ? null : parsed })
 		},
 		onDefaultImageSizeInput() {
 			if (this.defaultImageSizeValid) {

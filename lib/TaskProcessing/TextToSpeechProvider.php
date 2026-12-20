@@ -111,8 +111,11 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 		} elseif ($version === 0) {
 			$sampleRate /= 4;
 		}
-		$mono = (($third >> 6) & 0x03) === 0x03;
-		$xingOffset = $version === 3 ? ($mono ? 17 : 32) : ($mono ? 9 : 17);
+		$fourth = ord($audio[3]);
+		// the channel mode sits in the fourth header byte, and the marker's
+		// offset counts from the frame start, header included
+		$mono = (($fourth >> 6) & 0x03) === 0x03;
+		$xingOffset = 4 + ($version === 3 ? ($mono ? 17 : 32) : ($mono ? 9 : 17));
 		$marker = substr($audio, $xingOffset, 4);
 		if ($marker !== 'Xing' && $marker !== 'Info') {
 			return $audio;
@@ -212,6 +215,15 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 			// A service without a limit gets the whole input in one request.
 			$limit = $this->service->getTtsInputLimit();
 			$chunks = $limit === null ? [$prompt] : $this->chunkService->splitText($prompt, $limit);
+			// a single character wider than the limit cannot fit in any
+			// request: sent anyway, it would be rejected by the service
+			if ($limit !== null) {
+				foreach ($chunks as $chunk) {
+					if (strlen($chunk) > $limit) {
+						throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: a character of the input is wider than the configured speech input limit');
+					}
+				}
+			}
 			if (count($chunks) > 1) {
 				// Splitting at newlines can produce whitespace-only chunks, for
 				// example with an input starting with a blank line. They carry no

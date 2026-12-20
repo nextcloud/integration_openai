@@ -1385,7 +1385,9 @@ class OpenAiAPIService {
 		// The validator rejects audio the caller cannot use before the speech
 		// quota records the request's characters, so a failed synthesis is
 		// never charged. A response without audio delivers nothing either.
-		$audioValidator?->__invoke(is_string($apiResponse['body'] ?? null) ? $apiResponse['body'] : null);
+		if ($audioValidator !== null) {
+			$audioValidator(is_string($apiResponse['body'] ?? null) ? $apiResponse['body'] : null);
+		}
 		if (isset($apiResponse['body'])) {
 			try {
 				$charCount = mb_strlen($prompt);
