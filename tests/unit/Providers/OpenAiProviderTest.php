@@ -1579,6 +1579,92 @@ class OpenAiProviderTest extends TestCase {
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 	}
 
+	public function testTextToSpeechProviderRejectsTagOnlyFirstSpeechPart(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		// the first part keeps its ID3v2 tag, so the tag signature alone passes
+		// format detection: a tag-only first response must still be rejected
+		$makeId3v2 = static fn (): string => "ID3\x04\x00\x00\x00\x00\x00\x14" . str_repeat('T', 20);
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $makeId3v2) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$body = $callIndex === 0 ? $makeId3v2() : "\xFF\xFB" . 'audio-bytes-1';
+			$iResponse->method('getBody')->willReturn($body);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+			$this->fail('A speech part that is only a tag must not be accepted, whatever its position');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('no speech returned', $e->getMessage());
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderDropsTheFirstPartXingHeader(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		$makeId3v2 = static fn (): string => "ID3\x04\x00\x00\x00\x00\x00\x14" . str_repeat('T', 20);
+		// MPEG-1 Layer III stereo at 128 kbps/44100 Hz: a 417-byte frame whose
+		// Xing marker sits at offset 32 indexes only this part's frames
+		$xingFrame = "\xFF\xFB\x90\x00" . str_repeat("\x00", 28) . 'Xing' . str_repeat("\x00", 417 - 36);
+		$firstPart = $makeId3v2() . $xingFrame . "\xFF\xFB" . 'audio-bytes-0';
+		$secondPart = $makeId3v2() . "\xFF\xFB" . 'audio-bytes-1';
+
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $firstPart, $secondPart) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$iResponse->method('getBody')->willReturn($callIndex === 0 ? $firstPart : $secondPart);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+		// the first part's tag stays as the file metadata but its stale frame
+		// index does not survive the join
+		$this->assertSame(
+			$makeId3v2() . "\xFF\xFB" . 'audio-bytes-0' . "\xFF\xFB" . 'audio-bytes-1',
+			$result['speech']->getData(),
+		);
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
 	public function testTextToSpeechProviderRejectsNonMp3Parts(): void {
 		$watermarkingService = $this->createMock(WatermarkingService::class);
 		$watermarkingService->method('markAudio')->willReturnArgument(0);

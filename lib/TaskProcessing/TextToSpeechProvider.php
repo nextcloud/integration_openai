@@ -81,6 +81,49 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 		return $audio;
 	}
 
+	/**
+	 * Remove a leading Xing/Info frame: it indexes a single file's frame count
+	 * and seek table, so a joined stream must not inherit the first part's one
+	 */
+	private static function stripLeadingXingFrame(string $audio): string {
+		if (strlen($audio) < 8 || ord($audio[0]) !== 0xFF || (ord($audio[1]) & 0xE0) !== 0xE0) {
+			return $audio;
+		}
+		$second = ord($audio[1]);
+		$third = ord($audio[2]);
+		$version = ($second >> 3) & 0x03;
+		$layer = ($second >> 1) & 0x03;
+		// version 0b01 is reserved, layer 0b01 is Layer III
+		if ($version === 1 || $layer !== 1) {
+			return $audio;
+		}
+		$bitrateIndex = ($third >> 4) & 0x0F;
+		$sampleIndex = ($third >> 2) & 0x03;
+		if ($bitrateIndex === 0 || $bitrateIndex === 15 || $sampleIndex === 3) {
+			return $audio;
+		}
+		$bitrate = ($version === 3
+			? [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+			: [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[$bitrateIndex - 1] * 1000;
+		$sampleRate = [44100, 48000, 32000][$sampleIndex];
+		if ($version === 2) {
+			$sampleRate /= 2;
+		} elseif ($version === 0) {
+			$sampleRate /= 4;
+		}
+		$mono = (($third >> 6) & 0x03) === 0x03;
+		$xingOffset = $version === 3 ? ($mono ? 17 : 32) : ($mono ? 9 : 17);
+		$marker = substr($audio, $xingOffset, 4);
+		if ($marker !== 'Xing' && $marker !== 'Info') {
+			return $audio;
+		}
+		$frameLength = intdiv(($version === 3 ? 144 : 72) * $bitrate, $sampleRate) + (($third >> 1) & 0x01);
+		if ($frameLength > strlen($audio)) {
+			return $audio;
+		}
+		return substr($audio, $frameLength);
+	}
+
 	public function getInputShapeEnumValues(): array {
 		return [];
 	}
@@ -206,20 +249,33 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
 					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
 				}
-				// Metadata tags of later parts would end up in the middle of the
-				// concatenated stream where strict decoders reject them.
-				if ($chunkIndex > 0) {
-					$part = self::stripLeadingId3v2Tag($part);
-				}
-				if ($chunkIndex < count($chunks) - 1) {
-					$part = self::stripTrailingId3v1Tag($part);
-				}
 				// An empty part is not speech: either the server returned nothing
-				// or the part was only metadata. Concatenating it would silently
+				// or the part was only metadata — a tag signature alone passes
+				// format detection, so the check discounts the tags whichever
+				// chunk produced them. Concatenating such a part would silently
 				// drop the chunk's audio while its usage is recorded.
-				if ($part === '') {
+				$untagged = self::stripLeadingId3v2Tag($part);
+				$audioOnly = self::stripTrailingId3v1Tag($untagged);
+				if ($audioOnly === '') {
 					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
+				}
+				if (count($chunks) > 1) {
+					// Metadata tags of later parts would end up in the middle of
+					// the concatenated stream where strict decoders reject them;
+					// the first part keeps its leading tag as the file's
+					// metadata. A Xing/Info header in that first part indexes
+					// only this part's frames: kept in the joined stream it
+					// reports a wrong total duration, so the frame drops too.
+					if ($chunkIndex === 0) {
+						$part = substr($part, 0, strlen($part) - strlen($untagged))
+							. self::stripLeadingXingFrame($untagged);
+					} else {
+						$part = $untagged;
+					}
+					if ($chunkIndex < count($chunks) - 1) {
+						$part = self::stripTrailingId3v1Tag($part);
+					}
 				}
 				$audioParts[] = $part;
 			}
