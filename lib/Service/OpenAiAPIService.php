@@ -797,8 +797,10 @@ class OpenAiAPIService {
 			unset($params['n']);
 		}
 		if ($stream && $service->isUsingOpenAi()) {
+			$streamOptions = $params['stream_options'] ?? null;
 			$params['stream_options'] = array_merge(
-				is_array($params['stream_options'] ?? null) ? $params['stream_options'] : [],
+				is_array($streamOptions) ? $streamOptions
+					: ($streamOptions instanceof \stdClass ? get_object_vars($streamOptions) : []),
 				['include_usage' => true],
 			);
 		}
@@ -1729,25 +1731,33 @@ class OpenAiAPIService {
 		}
 		$parts = [];
 		foreach ($extraParams ?? [] as $key => $value) {
+			if (array_key_exists($key, $params) || isset($reservedNames[$key])) {
+				// a parameter the code sets always wins over an extra of the same name
+				continue;
+			}
 			if (is_array($value) && array_is_list($value)) {
 				if (isset($reservedNames[$key . '[]'])) {
 					continue;
 				}
 				foreach ($value as $item) {
-					$parts[] = ['name' => $key . '[]', 'contents' => is_scalar($item) ? (string)$item : (string)json_encode($item)];
+					$parts[] = ['name' => $key . '[]', 'contents' => self::encodeMultipartValue($item)];
 				}
 				continue;
 			}
-			if (isset($reservedNames[$key])) {
-				continue;
-			}
-			$parts[$key] = match (true) {
-				is_bool($value) => $value ? 'true' : 'false',
-				is_scalar($value) => (string)$value,
-				default => (string)json_encode($value),
-			};
+			$parts[$key] = self::encodeMultipartValue($value);
 		}
 		return array_merge($parts, $params);
+	}
+
+	/**
+	 * @param mixed $value
+	 */
+	private static function encodeMultipartValue(mixed $value): string {
+		return match (true) {
+			is_bool($value) => $value ? 'true' : 'false',
+			is_scalar($value) => (string)$value,
+			default => (string)json_encode($value),
+		};
 	}
 
 	public static function rewindUploadStreams(array $params): bool {

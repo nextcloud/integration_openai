@@ -222,8 +222,8 @@
 								:id="'openai-llm-extra-params-' + service.id"
 								v-model="extraParams.text"
 								class="input"
-								:error="!isExtraParamsValid(extraParams.text)"
-								:helper-text="isExtraParamsValid(extraParams.text) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:error="!isExtraParamsValid(extraParams.text, 'text')"
+								:helper-text="isExtraParamsValid(extraParams.text, 'text') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
 								:label="t('integration_openai', 'Extra completion model parameters')"
 								:placeholder="'{&quot;temperature&quot;:0.7}'"
 								@update:model-value="onExtraParamsInput('text')" />
@@ -358,8 +358,8 @@
 								:id="'openai-image-extra-params-' + service.id"
 								v-model="extraParams.image"
 								class="input"
-								:error="!isExtraParamsValid(extraParams.image)"
-								:helper-text="isExtraParamsValid(extraParams.image) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:error="!isExtraParamsValid(extraParams.image, 'image')"
+								:helper-text="isExtraParamsValid(extraParams.image, 'image') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
 								:label="t('integration_openai', 'Extra image model parameters')"
 								:placeholder="'{&quot;quality&quot;:&quot;hd&quot;}'"
 								@update:model-value="onExtraParamsInput('image')" />
@@ -378,8 +378,8 @@
 								:id="'openai-stt-extra-params-' + service.id"
 								v-model="extraParams.stt"
 								class="input"
-								:error="!isExtraParamsValid(extraParams.stt)"
-								:helper-text="isExtraParamsValid(extraParams.stt) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:error="!isExtraParamsValid(extraParams.stt, 'stt')"
+								:helper-text="isExtraParamsValid(extraParams.stt, 'stt') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
 								:label="t('integration_openai', 'Extra transcription model parameters')"
 								:placeholder="'{&quot;diarization&quot;:&quot;true&quot;}'"
 								@update:model-value="onExtraParamsInput('stt')" />
@@ -422,10 +422,10 @@
 								:id="'openai-tts-extra-params-' + service.id"
 								v-model="extraParams.tts"
 								class="input"
-								:error="!isExtraParamsValid(extraParams.tts)"
-								:helper-text="isExtraParamsValid(extraParams.tts) ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:error="!isExtraParamsValid(extraParams.tts, 'tts')"
+								:helper-text="isExtraParamsValid(extraParams.tts, 'tts') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
 								:label="t('integration_openai', 'Extra speech model parameters')"
-								:placeholder="'{&quot;response_format&quot;:&quot;opus&quot;}'"
+								:placeholder="'{&quot;speed&quot;:1.25}'"
 								@update:model-value="onExtraParamsInput('tts')" />
 							<NcButton variant="tertiary" :title="extraParamHint">
 								<template #icon>
@@ -660,22 +660,22 @@ export default {
 		// the backend normalizes what it stored, so follow it unless the admin
 		// is in the middle of typing something else
 		'service.llm_extra_params'(value) {
-			if (this.isExtraParamsValid(this.extraParams.text)) {
+			if (this.isExtraParamsValid(this.extraParams.text, 'text')) {
 				this.extraParams.text = value ?? ''
 			}
 		},
 		'service.image_extra_params'(value) {
-			if (this.isExtraParamsValid(this.extraParams.image)) {
+			if (this.isExtraParamsValid(this.extraParams.image, 'image')) {
 				this.extraParams.image = value ?? ''
 			}
 		},
 		'service.stt_extra_params'(value) {
-			if (this.isExtraParamsValid(this.extraParams.stt)) {
+			if (this.isExtraParamsValid(this.extraParams.stt, 'stt')) {
 				this.extraParams.stt = value ?? ''
 			}
 		},
 		'service.tts_extra_params'(value) {
-			if (this.isExtraParamsValid(this.extraParams.tts)) {
+			if (this.isExtraParamsValid(this.extraParams.tts, 'tts')) {
 				this.extraParams.tts = value ?? ''
 			}
 		},
@@ -701,20 +701,27 @@ export default {
 		onSensitiveInput(values) {
 			this.$emit('save-sensitive', values)
 		},
-		isExtraParamsValid(value) {
+		isExtraParamsValid(value, modality) {
 			if (value.trim() === '') {
 				return true
 			}
 			try {
 				const parsed = JSON.parse(value)
-				return parsed !== null && typeof parsed === 'object'
+				if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+					return false
+				}
+				// only the text endpoint supports streamed responses
+				if (modality !== 'text' && (parsed.stream || parsed.stream_format)) {
+					return false
+				}
+				return true
 			} catch {
 				return false
 			}
 		},
 		onExtraParamsInput(modality) {
 			const value = this.extraParams[modality]
-			if (this.isExtraParamsValid(value)) {
+			if (this.isExtraParamsValid(value, modality)) {
 				const key = modality === 'text' ? 'llm_extra_params' : modality + '_extra_params'
 				this.onInput({ [key]: value.trim() })
 			}
