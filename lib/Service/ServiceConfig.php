@@ -470,8 +470,10 @@ class ServiceConfig implements JsonSerializable {
 		if ($params === '') {
 			return null;
 		}
-		$decoded = json_decode($params, true);
-		return is_array($decoded) ? $decoded : null;
+		// decoded non-associatively so nested JSON objects keep their "{}" shape
+		// (an associative decode turns them into empty PHP arrays)
+		$decoded = json_decode($params);
+		return $decoded instanceof \stdClass ? get_object_vars($decoded) : null;
 	}
 
 	public function getMaxTokens(): int {

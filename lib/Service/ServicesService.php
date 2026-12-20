@@ -431,11 +431,12 @@ class ServicesService {
 			if (!isset($values[$extraParamsKey]) || $values[$extraParamsKey] === '') {
 				continue;
 			}
-			$decodedExtraParams = json_decode((string)$values[$extraParamsKey], true);
-			if (!is_array($decodedExtraParams)) {
+			$decodedExtraParams = json_decode((string)$values[$extraParamsKey]);
+			if (!$decodedExtraParams instanceof \stdClass) {
 				throw new Exception($extraParamsKey . ' must be a JSON object');
 			}
-			if ($extraParamsKey !== 'llm_extra_params' && (isset($decodedExtraParams['stream']) || isset($decodedExtraParams['stream_format']))) {
+			$decodedExtraParams = get_object_vars($decodedExtraParams);
+			if ($extraParamsKey !== 'llm_extra_params' && (!empty($decodedExtraParams['stream']) || !empty($decodedExtraParams['stream_format']))) {
 				throw new Exception($extraParamsKey . ' cannot enable streaming: this endpoint does not support streamed responses');
 			}
 		}

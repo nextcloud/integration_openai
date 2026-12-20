@@ -901,6 +901,109 @@ class MultiServiceTest extends TestCase {
 		}
 	}
 
+	public function testDisabledStreamingExtraParamsAreAccepted(): void {
+		foreach (['image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+			$service = $this->addService(['url' => self::SPEECH_BASE, $key => '{"stream": false}']);
+			$this->assertSame(['stream' => false], $service->{'get' . ucfirst(explode('_', $key)[0]) . 'ExtraParamsArray'}());
+		}
+	}
+
+	public function testListExtraParamsAreRejected(): void {
+		foreach (['llm_extra_params', 'image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+			try {
+				$this->addService(['url' => self::SPEECH_BASE, $key => '[1, 2]']);
+				$this->fail($key . ': a JSON list should be rejected');
+			} catch (\Exception $e) {
+				$this->assertSame($key . ' must be a JSON object', $e->getMessage());
+			}
+		}
+	}
+
+	public function testNestedObjectExtraParamsKeepTheirShape(): void {
+		$service = $this->addService([
+			'url' => self::SPEECH_BASE,
+			'api_key' => self::APIKEY_SPEECH,
+			'tts_models' => [self::SPEECH_MODEL],
+			'tts_extra_params' => '{"voice_settings": {}}',
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('audio/mpeg');
+		$iResponse->method('getBody')->willReturn('audio');
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::SPEECH_BASE . '/audio/speech',
+			$this->callback(function (array $options): bool {
+				// a nested JSON object must reach the wire as "{}", not "[]"
+				$body = json_decode($options['body']);
+				$this->assertInstanceOf(\stdClass::class, $body->voice_settings);
+				$this->assertSame([], get_object_vars($body->voice_settings));
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$this->openAiApiService->requestSpeechCreation(self::TEST_USER1, $service, 'say it', self::SPEECH_MODEL, Application::DEFAULT_SPEECH_VOICE);
+	}
+
+	public function testBooleanListExtraParamsEncodeLikeScalars(): void {
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+			'stt_extra_params' => '{"flags": [true, false]}',
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn('{"text": "Transcribed text"}');
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::TRANSCRIPTION_BASE . '/audio/transcriptions',
+			$this->callback(function (array $options): bool {
+				$this->assertSame(
+					[
+						['name' => 'flags[]', 'contents' => 'true'],
+						['name' => 'flags[]', 'contents' => 'false'],
+					],
+					array_slice($options['multipart'], 0, 2),
+				);
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$this->openAiApiService->transcribeBase64Mp3(self::TEST_USER1, $service, base64_encode('audio'), false, self::TRANSCRIPTION_MODEL);
+	}
+
+	public function testBuiltinExtraParamsDoNotEmitListParts(): void {
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+			'stt_extra_params' => '{"model": ["other"], "file": ["text"]}',
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn('{"text": "Transcribed text"}');
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::TRANSCRIPTION_BASE . '/audio/transcriptions',
+			$this->callback(function (array $options): bool {
+				// model and file are built-in parameters: the extra lists must
+				// not send "model[]" or "file[]" parts beside them
+				$names = array_column($options['multipart'], 'name');
+				$this->assertNotContains('model[]', $names);
+				$this->assertNotContains('file[]', $names);
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$this->openAiApiService->transcribeBase64Mp3(self::TEST_USER1, $service, base64_encode('audio'), false, self::TRANSCRIPTION_MODEL);
+	}
+
 	public function testProvidersOfDifferentServicesHaveDifferentIds(): void {
 		$first = $this->addService(['url' => self::IMAGE_BASE, 'image_models' => [self::IMAGE_MODEL]]);
 		$second = $this->addService(['url' => self::SPEECH_BASE, 'image_models' => [self::IMAGE_MODEL]]);
