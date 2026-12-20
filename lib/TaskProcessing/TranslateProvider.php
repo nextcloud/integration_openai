@@ -129,7 +129,7 @@ class TranslateProvider implements IProvider, ISynchronousOptionsAwareProvider {
 		$toLanguage = $coreLanguages[$input['target_language']] ?? $input['target_language'];
 
 		try {
-			$reportTranslationOutput = function (string $translationOutput) use ($reportOutput) {
+			$reportTranslationOutput = function (string $translationOutput) use ($reportOutput, $userId) {
 				$running = $reportOutput([
 					'output' => $translationOutput,
 				]);

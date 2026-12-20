@@ -215,7 +215,7 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 		$maxTokens = $this->service->getMaxTokens();
 
 		try {
-			$reportTranslationOutput = function (string $translationOutput) use ($reportOutput, $transcription, $watermarkSuffix) {
+			$reportTranslationOutput = function (string $translationOutput) use ($reportOutput, $transcription, $watermarkSuffix, $userId) {
 				$running = $reportOutput([
 					'text_input' => $transcription . $watermarkSuffix,
 					'text_output' => $translationOutput,
