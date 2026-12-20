@@ -432,6 +432,11 @@ class ServicesService {
 				continue;
 			}
 			$decodedExtraParams = json_decode((string)$values[$extraParamsKey]);
+			// services upgraded from versions that wrote the parameters as a
+			// JSON list carry "[]": an empty list is the same as no parameters
+			if ($decodedExtraParams === []) {
+				continue;
+			}
 			if (!$decodedExtraParams instanceof \stdClass) {
 				throw new Exception($extraParamsKey . ' must be a JSON object');
 			}

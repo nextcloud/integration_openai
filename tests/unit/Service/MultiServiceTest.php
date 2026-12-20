@@ -904,8 +904,44 @@ class MultiServiceTest extends TestCase {
 	public function testDisabledStreamingExtraParamsAreAccepted(): void {
 		foreach (['image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
 			$service = $this->addService(['url' => self::SPEECH_BASE, $key => '{"stream": false}']);
-			$this->assertSame(['stream' => false], $service->{'get' . ucfirst(explode('_', $key)[0]) . 'ExtraParamsArray'}());
+			// a disabled streaming flag must not reach the request body either
+			$this->assertSame([], $service->{'get' . ucfirst(explode('_', $key)[0]) . 'ExtraParamsArray'}());
 		}
+	}
+
+	public function testEmptyListExtraParamsAreAccepted(): void {
+		// versions that wrote the parameters as a JSON list stored "[]", and
+		// the saved value is resent with every unrelated settings update
+		foreach (['llm_extra_params', 'image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+			$service = $this->addService(['url' => self::SPEECH_BASE, $key => '[]']);
+			$this->assertNull($service->{'get' . ucfirst(explode('_', $key)[0]) . 'ExtraParamsArray'}());
+		}
+	}
+
+	public function testDisabledStreamFormatIsNotSentToTheEndpoint(): void {
+		$service = $this->addService([
+			'url' => self::SPEECH_BASE,
+			'api_key' => self::APIKEY_SPEECH,
+			'tts_models' => [self::SPEECH_MODEL],
+			'tts_extra_params' => '{"stream_format": false}',
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('audio/mpeg');
+		$iResponse->method('getBody')->willReturn('audio');
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::SPEECH_BASE . '/audio/speech',
+			$this->callback(function (array $options): bool {
+				$body = json_decode($options['body'], true);
+				$this->assertArrayNotHasKey('stream_format', $body);
+				$this->assertArrayNotHasKey('stream', $body);
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$this->openAiApiService->requestSpeechCreation(self::TEST_USER1, $service, 'say it', self::SPEECH_MODEL, Application::DEFAULT_SPEECH_VOICE);
 	}
 
 	public function testListExtraParamsAreRejected(): void {
