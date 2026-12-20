@@ -446,34 +446,44 @@ class ServiceConfig implements JsonSerializable {
 	 * @return array<string, mixed>|null
 	 */
 	public function getImageExtraParamsArray(): ?array {
-		return self::decodeExtraParams($this->imageExtraParams);
+		return self::decodeExtraParams($this->imageExtraParams, true);
 	}
 
 	/**
 	 * @return array<string, mixed>|null
 	 */
 	public function getSttExtraParamsArray(): ?array {
-		return self::decodeExtraParams($this->sttExtraParams);
+		return self::decodeExtraParams($this->sttExtraParams, true);
 	}
 
 	/**
 	 * @return array<string, mixed>|null
 	 */
 	public function getTtsExtraParamsArray(): ?array {
-		return self::decodeExtraParams($this->ttsExtraParams);
+		return self::decodeExtraParams($this->ttsExtraParams, true);
 	}
 
 	/**
 	 * @return array<string, mixed>|null
 	 */
-	private static function decodeExtraParams(string $params): ?array {
+	private static function decodeExtraParams(string $params, bool $dropStreaming = false): ?array {
 		if ($params === '') {
 			return null;
 		}
 		// decoded non-associatively so nested JSON objects keep their "{}" shape
 		// (an associative decode turns them into empty PHP arrays)
 		$decoded = json_decode($params);
-		return $decoded instanceof \stdClass ? get_object_vars($decoded) : null;
+		if (!$decoded instanceof \stdClass) {
+			return null;
+		}
+		$vars = get_object_vars($decoded);
+		if ($dropStreaming) {
+			// these endpoints never stream: a truthy stream flag is already
+			// rejected on save, and a false one stored to mean "disabled" must
+			// not reach the request body either
+			unset($vars['stream'], $vars['stream_format']);
+		}
+		return $vars;
 	}
 
 	public function getMaxTokens(): int {
