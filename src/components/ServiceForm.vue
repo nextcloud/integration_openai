@@ -384,7 +384,7 @@
 						<div class="line">
 							<NcInputField
 								:id="'openai-tts-input-limit-' + service.id"
-								:model-value="String(service.tts_input_limit)"
+								:model-value="String(service.tts_input_limit ?? (service.is_using_openai ? 4096 : 0))"
 								class="input"
 								type="number"
 								:label="t('integration_openai', 'Max characters per speech request')"

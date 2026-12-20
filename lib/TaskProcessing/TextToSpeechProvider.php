@@ -230,18 +230,13 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 				throw new UserFacingProcessingException('Speech generation quota exceeded', userFacingMessage: $this->l->t('The input is too long for your remaining speech generation quota'));
 			}
 			$audioParts = [];
-			foreach ($chunks as $chunkIndex => $chunk) {
-				$running = $reportProgress((float)$chunkIndex / (float)count($chunks));
-				if (!$running) {
-					throw new ProcessingException('OpenAI/LocalAI task cancelled');
-				}
-				$apiResponse = $this->openAiAPIService->requestSpeechCreation($userId, $this->service, $chunk, $model, $voice, $speed);
-
-				if (!isset($apiResponse['body'])) {
+			// Rejected parts must run before the request's characters reach the
+			// speech quota, so audio the user never gets is never charged.
+			$audioValidator = function (?string $part) use ($chunks): void {
+				if ($part === null) {
 					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 				}
-				$part = $apiResponse['body'];
 				// Concatenation and tag stripping are only safe for MP3 parts.
 				// A service answering another format gets a clear error rather
 				// than a concatenated stream that no decoder can read.
@@ -253,13 +248,19 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 				// or the part was only metadata — a tag signature alone passes
 				// format detection, so the check discounts the tags whichever
 				// chunk produced them. Concatenating such a part would silently
-				// drop the chunk's audio while its usage is recorded.
-				$untagged = self::stripLeadingId3v2Tag($part);
-				$audioOnly = self::stripTrailingId3v1Tag($untagged);
-				if ($audioOnly === '') {
+				// drop the chunk's audio.
+				if (self::stripTrailingId3v1Tag(self::stripLeadingId3v2Tag($part)) === '') {
 					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 				}
+			};
+			foreach ($chunks as $chunkIndex => $chunk) {
+				$running = $reportProgress((float)$chunkIndex / (float)count($chunks));
+				if (!$running) {
+					throw new ProcessingException('OpenAI/LocalAI task cancelled');
+				}
+				$apiResponse = $this->openAiAPIService->requestSpeechCreation($userId, $this->service, $chunk, $model, $voice, $speed, $audioValidator);
+				$part = $apiResponse['body'];
 				if (count($chunks) > 1) {
 					// Metadata tags of later parts would end up in the middle of
 					// the concatenated stream where strict decoders reject them;
@@ -267,6 +268,7 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 					// metadata. A Xing/Info header in that first part indexes
 					// only this part's frames: kept in the joined stream it
 					// reports a wrong total duration, so the frame drops too.
+					$untagged = self::stripLeadingId3v2Tag($part);
 					if ($chunkIndex === 0) {
 						$part = substr($part, 0, strlen($part) - strlen($untagged))
 							. self::stripLeadingXingFrame($untagged);

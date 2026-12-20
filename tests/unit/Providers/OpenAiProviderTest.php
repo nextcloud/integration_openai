@@ -184,6 +184,9 @@ class OpenAiProviderTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		// quota usage accumulates across tests of this class: a test that
+		// fails before its own cleanup would otherwise poison the next run
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 		$this->servicesService->setUserCredentials(self::TEST_USER1, $this->service->getId(), [
 			'api_key' => '',
 			'basic_user' => '',
@@ -1696,7 +1699,55 @@ class OpenAiProviderTest extends TestCase {
 			$this->assertStringContainsString('MP3', $e->getMessage());
 		}
 
+		// the rejected part was checked before its characters reached the quota
+		$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH);
+		$this->assertEquals(0, $usage);
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderDoesNotChunkForNonOpenAiServices(): void {
+		// the OpenAI input limit is a default of the OpenAI API only: a service
+		// that never configured one gets its input in a single request
+		$service = $this->servicesService->addService([
+			'url' => 'https://speech-generator.ai/v1',
+			'api_key' => '123456',
+			'name' => 'custom-tts-service',
+			'tts_models' => [self::TTS_MODEL],
+		]);
+		try {
+			$watermarkingService = $this->createMock(WatermarkingService::class);
+			$watermarkingService->method('markAudio')->willReturnArgument(0);
+			$TTSProvider = new TextToSpeechProvider(
+				$this->openAiApiService,
+				$l10n = $this->createMock(\OCP\IL10N::class),
+				$this->createMock(\Psr\Log\LoggerInterface::class),
+				$watermarkingService,
+				new ChunkService(),
+				$service,
+				self::TTS_MODEL,
+			);
+			$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+			// 4750 bytes of sentence-structured input, over OpenAI's 4096
+			$inputText = str_repeat('This is a test sentence. ', 190);
+
+			$requests = [];
+			$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests) {
+				$requests[] = $options;
+				$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+				$iResponse->method('getBody')->willReturn('audio-bytes');
+				$iResponse->method('getStatusCode')->willReturn(200);
+				return $iResponse;
+			});
+
+			$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+			$this->assertCount(1, $requests, 'A non-OpenAI service without a configured limit is not chunked');
+			$this->assertSame('audio-bytes', $result['speech']->getData());
+		} finally {
+			$this->servicesService->deleteService($service->getId());
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+		}
 	}
 
 	public function testSpeechSpeedIsSentToOpenAi(): void {

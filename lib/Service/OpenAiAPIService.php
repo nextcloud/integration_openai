@@ -1341,6 +1341,9 @@ class OpenAiAPIService {
 	 * @param string $model
 	 * @param string $voice
 	 * @param float $speed
+	 * @param callable|null $audioValidator receives the synthesized audio (or
+	 *                                      null when the response carries none) and rejects it by throwing,
+	 *                                      before the request's characters reach the speech quota
 	 * @return array
 	 * @throws Exception
 	 */
@@ -1351,6 +1354,7 @@ class OpenAiAPIService {
 		string $model,
 		string $voice,
 		float $speed = 1,
+		?callable $audioValidator = null,
 	): array {
 		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_SPEECH, $service)) {
 			throw new Exception($this->l10n->t('Speech generation quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
@@ -1371,19 +1375,26 @@ class OpenAiAPIService {
 
 		$apiResponse = $this->request($userId, $service, 'audio/speech', $params, 'POST');
 
-		try {
-			$charCount = mb_strlen($prompt);
-			$this->createQuotaUsage($userId ?? '', Application::QUOTA_TYPE_SPEECH, $charCount, $service);
-		} catch (DBException $e) {
-			$this->logger->warning('Could not create quota usage for user: ' . $userId . ' and quota type: ' . Application::QUOTA_TYPE_SPEECH . '. Error: ' . $e->getMessage());
-		}
-
 		if (isset($apiResponse['audio_data']) && is_string($apiResponse['audio_data'])) {
 			$decodedAudio = base64_decode($apiResponse['audio_data'], true);
 			if ($decodedAudio !== false && $decodedAudio !== '') {
-				return ['body' => $decodedAudio, 'content-type' => 'audio/mpeg'];
+				$apiResponse = ['body' => $decodedAudio, 'content-type' => 'audio/mpeg'];
 			}
 		}
+
+		// The validator rejects audio the caller cannot use before the speech
+		// quota records the request's characters, so a failed synthesis is
+		// never charged. A response without audio delivers nothing either.
+		$audioValidator?->__invoke(is_string($apiResponse['body'] ?? null) ? $apiResponse['body'] : null);
+		if (isset($apiResponse['body'])) {
+			try {
+				$charCount = mb_strlen($prompt);
+				$this->createQuotaUsage($userId ?? '', Application::QUOTA_TYPE_SPEECH, $charCount, $service);
+			} catch (DBException $e) {
+				$this->logger->warning('Could not create quota usage for user: ' . $userId . ' and quota type: ' . Application::QUOTA_TYPE_SPEECH . '. Error: ' . $e->getMessage());
+			}
+		}
+
 		return $apiResponse;
 	}
 
