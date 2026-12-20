@@ -707,11 +707,16 @@ export default {
 			}
 			try {
 				const parsed = JSON.parse(value)
-				if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+				// the backend accepts an empty list as "no parameters" — that
+				// is how older versions stored them — but rejects a non-empty one
+				if (parsed === null || typeof parsed !== 'object' || (Array.isArray(parsed) && parsed.length !== 0)) {
 					return false
 				}
-				// only the text endpoint supports streamed responses
-				if (modality !== 'text' && (parsed.stream || parsed.stream_format)) {
+				// only the text endpoint supports streamed responses. The
+				// backend's check is PHP's !empty(): false, 0, "", "0", null
+				// and [] all count as disabled, so they must not be rejected here
+				const streamingEnabled = (v) => v !== undefined && v !== null && v !== false && v !== 0 && v !== '' && v !== '0' && !(Array.isArray(v) && v.length === 0)
+				if (modality !== 'text' && (streamingEnabled(parsed.stream) || streamingEnabled(parsed.stream_format))) {
 					return false
 				}
 				return true

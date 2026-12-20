@@ -404,8 +404,17 @@ export default {
 					? generateUrl('/apps/integration_openai/services/{id}/sensitive', { id: serviceId })
 					: generateUrl('/apps/integration_openai/services/{id}', { id: serviceId })
 				const response = await axios.put(url, { values })
-				// the backend normalizes some values, so follow what it stored
-				this.applyToService(serviceId, this.withoutSecrets(response.data))
+				// the backend normalizes some values, so follow what it stored —
+				// but a field edited again since this request started keeps its
+				// newer value instead of the older one this response carries
+				const returned = this.withoutSecrets(response.data)
+				const merged = {}
+				for (const [key, value] of Object.entries(returned)) {
+					if (!(key in values) || JSON.stringify(service[key] ?? null) === JSON.stringify(values[key] ?? null)) {
+						merged[key] = value
+					}
+				}
+				this.applyToService(serviceId, merged)
 				showSuccess(t('integration_openai', 'OpenAI admin options saved'))
 			} catch (error) {
 				showError(

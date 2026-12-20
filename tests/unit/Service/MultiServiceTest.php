@@ -761,6 +761,35 @@ class MultiServiceTest extends TestCase {
 		);
 	}
 
+	public function testTranscriptionExtraParamsKeepNumericFieldNames(): void {
+		// a numeric key becomes an integer index that array_merge renumbers:
+		// stored as a plain entry the part would be sent under index 0
+		$service = $this->addService([
+			'url' => self::TRANSCRIPTION_BASE,
+			'api_key' => self::APIKEY_TRANSCRIPTION,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+			'stt_extra_params' => '{"1": "first"}',
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		$iResponse->method('getBody')->willReturn('{"text": "Transcribed text"}');
+		$iResponse->method('getStatusCode')->willReturn(200);
+
+		$this->iClient->expects($this->once())->method('post')->with(
+			self::TRANSCRIPTION_BASE . '/audio/transcriptions',
+			$this->callback(function (array $options): bool {
+				$this->assertSame(
+					'1',
+					array_column($options['multipart'], 'name')[0],
+				);
+				return true;
+			}),
+		)->willReturn($iResponse);
+
+		$this->openAiApiService->transcribeBase64Mp3(self::TEST_USER1, $service, base64_encode('audio'), false, self::TRANSCRIPTION_MODEL);
+	}
+
 	public function testTranscriptionLanguageDetectionIsNotPinnedByExtraParams(): void {
 		$service = $this->addService([
 			'url' => self::TRANSCRIPTION_BASE,
