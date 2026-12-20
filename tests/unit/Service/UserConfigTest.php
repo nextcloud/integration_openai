@@ -17,7 +17,7 @@ declare(strict_types=1);
 namespace OCA\OpenAi\Tests\Unit\Service;
 
 use OCA\OpenAi\AppInfo\Application;
-use OCA\OpenAi\Migration\Version060100Date20261215160423;
+use OCA\OpenAi\Migration\Version060002Date20261215160423;
 use OCA\OpenAi\Service\OpenAiSettingsService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
@@ -236,7 +236,7 @@ class UserConfigTest extends TestCase {
 	}
 
 	private function runMigration(): void {
-		\OCP\Server::get(Version060100Date20261215160423::class)->postSchemaChange(
+		\OCP\Server::get(Version060002Date20261215160423::class)->postSchemaChange(
 			$this->createMock(IOutput::class),
 			fn () => null,
 			[],

@@ -1687,6 +1687,16 @@ class OpenAiAPIService {
 					userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$service->getDisplayName()]),
 				);
 			}
+			// other 4xx rejections report a problem with the request itself
+			// (too long an input, an unknown model, ...): the backend's own
+			// message tells the user what to fix
+			if ($e->getResponse()->getStatusCode() >= 400 && isset($parsedResponseBody['error']['message'])) {
+				throw new UserFacingProcessingException(
+					'API request error: ' . $errorMessage,
+					intval($e->getCode()),
+					userFacingMessage: $this->taskUserL10n->get($userId)->t('%1$s API error: %2$s', [$service->getDisplayName(), $errorMessage]),
+				);
+			}
 			throw new Exception(
 				'API request error: ' . $errorMessage,
 				intval($e->getCode()),

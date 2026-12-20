@@ -711,6 +711,61 @@ class MultiServiceTest extends TestCase {
 		);
 	}
 
+	public function testClientErrorWithApiMessageIsUserFacing(): void {
+		$service = $this->addService([
+			'url' => self::SPEECH_BASE,
+			'api_key' => self::APIKEY_SPEECH,
+			'tts_models' => [self::SPEECH_MODEL],
+		]);
+		$this->iClient->method('post')->willThrowException(
+			new \GuzzleHttp\Exception\ClientException(
+				'Client error',
+				new \GuzzleHttp\Psr7\Request('POST', self::SPEECH_BASE . '/audio/speech'),
+				new \GuzzleHttp\Psr7\Response(400, ['Content-Type' => 'application/json'], json_encode(['error' => ['message' => 'Input is too long, please shorten it.']])),
+			)
+		);
+
+		try {
+			$this->openAiApiService->requestSpeechCreation(self::TEST_USER1, $service, 'say it', self::SPEECH_MODEL, Application::DEFAULT_SPEECH_VOICE);
+			$this->fail('Expected the 400 rejection to surface');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			// the backend's own message tells the user what to fix
+			$this->assertStringContainsString('Input is too long', $e->getUserFacingMessage());
+		}
+	}
+
+	public function testFailedAudioTranscriptionSurfacesTheTaskMessage(): void {
+		$taskManager = $this->createMock(\OCP\TaskProcessing\IManager::class);
+		$taskManager->method('getAvailableTaskTypes')->willReturn([\OCP\TaskProcessing\TaskTypes\AudioToText::ID => true]);
+		$taskManager->method('getTasks')->willReturn([]);
+		$failedTask = new \OCP\TaskProcessing\Task(\OCP\TaskProcessing\TaskTypes\AudioToText::ID, [], 'integration_openai', self::TEST_USER1);
+		$failedTask->setStatus(\OCP\TaskProcessing\Task::STATUS_FAILED);
+		$failedTask->setUserFacingErrorMessage('You have exceeded the transcription quota.');
+		$taskManager->method('runTask')->willReturn($failedTask);
+
+		$fileService = new OpenAiFileService(
+			$this->createMock(\OCP\Files\IRootFolder::class),
+			$taskManager,
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
+		);
+		$file = $this->createMock(\OCP\Files\File::class);
+		$file->method('isReadable')->willReturn(true);
+		$file->method('getMimeType')->willReturn('audio/mpeg');
+		$file->method('getSize')->willReturn(5);
+		$file->method('getId')->willReturn(42);
+		$service = $this->addService(['url' => self::SPEECH_BASE, 'multimodal_audio_enabled' => false]);
+
+		try {
+			$fileService->buildFileContentFromFile($file, $service, self::TEST_USER1);
+			$this->fail('Expected the failed transcription to surface');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			// a quota-rejected fallback task tells the user about the limit,
+			// not a generic transcription failure
+			$this->assertSame('You have exceeded the transcription quota.', $e->getUserFacingMessage());
+		}
+	}
+
 	private static function clientException(int $status, string $message): \GuzzleHttp\Exception\ClientException {
 		return new \GuzzleHttp\Exception\ClientException(
 			'Client error',
