@@ -30,7 +30,7 @@ use OCP\Migration\SimpleMigrationStep;
  * The values themselves are rewritten unchanged. The per-service user
  * credentials stay encrypted with ICrypto by the app, as before.
  */
-class Version060100Date20261215160423 extends SimpleMigrationStep {
+class Version060002Date20261215160423 extends SimpleMigrationStep {
 	public function __construct(
 		private IUserConfig $userConfig,
 		private IDBConnection $db,

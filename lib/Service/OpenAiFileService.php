@@ -263,7 +263,7 @@ class OpenAiFileService {
 					'Failed to transcribe audio',
 					0,
 					null,
-					$this->taskUserL10n->get($userId)->t('Failed to transcribe audio.'),
+					$resultTask->getUserFacingErrorMessage() ?: $this->taskUserL10n->get($userId)->t('Failed to transcribe audio.'),
 				);
 			}
 			return [[
