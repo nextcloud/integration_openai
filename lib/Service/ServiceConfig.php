@@ -56,6 +56,7 @@ class ServiceConfig implements JsonSerializable {
 		'use_max_completion_tokens_param' => 'boolean',
 		'llm_extra_params' => 'string',
 		'image_extra_params' => 'string',
+		'image_edit_extra_params' => 'string',
 		'stt_extra_params' => 'string',
 		'tts_extra_params' => 'string',
 		'max_tokens' => 'integer',
@@ -117,6 +118,7 @@ class ServiceConfig implements JsonSerializable {
 		private ?bool $useMaxCompletionTokensParam = null,
 		private string $llmExtraParams = '',
 		private string $imageExtraParams = '',
+		private string $imageEditExtraParams = '',
 		private string $sttExtraParams = '',
 		private string $ttsExtraParams = '',
 		private int $maxTokens = Application::DEFAULT_MAX_NUM_OF_TOKENS,
@@ -187,6 +189,8 @@ class ServiceConfig implements JsonSerializable {
 				case 'llm_extra_params': $new->llmExtraParams = (string)$value;
 					break;
 				case 'image_extra_params': $new->imageExtraParams = (string)$value;
+					break;
+				case 'image_edit_extra_params': $new->imageEditExtraParams = (string)$value;
 					break;
 				case 'stt_extra_params': $new->sttExtraParams = (string)$value;
 					break;
@@ -452,6 +456,13 @@ class ServiceConfig implements JsonSerializable {
 	/**
 	 * @return array<string, mixed>|null
 	 */
+	public function getImageEditExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->imageEditExtraParams, true);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
 	public function getSttExtraParamsArray(): ?array {
 		return self::decodeExtraParams($this->sttExtraParams, true);
 	}
@@ -618,6 +629,7 @@ class ServiceConfig implements JsonSerializable {
 			'use_max_completion_tokens_param' => $this->useMaxCompletionTokensParam,
 			'llm_extra_params' => $this->llmExtraParams,
 			'image_extra_params' => $this->imageExtraParams,
+			'image_edit_extra_params' => $this->imageEditExtraParams,
 			'stt_extra_params' => $this->sttExtraParams,
 			'tts_extra_params' => $this->ttsExtraParams,
 			'max_tokens' => $this->maxTokens,

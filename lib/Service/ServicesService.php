@@ -427,7 +427,7 @@ class ServicesService {
 				throw new Exception('Invalid type for ' . $key . '. Expected ' . $expected . ', got ' . gettype($value));
 			}
 		}
-		foreach (['llm_extra_params', 'image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $extraParamsKey) {
+		foreach (['llm_extra_params', 'image_extra_params', 'image_edit_extra_params', 'stt_extra_params', 'tts_extra_params'] as $extraParamsKey) {
 			if (!isset($values[$extraParamsKey]) || $values[$extraParamsKey] === '') {
 				continue;
 			}
