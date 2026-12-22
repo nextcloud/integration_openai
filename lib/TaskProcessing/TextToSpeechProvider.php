@@ -281,10 +281,9 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 					// only that part's frames — kept at a join it both reports
 					// a wrong duration and plays as a frame of silence.
 					$untagged = self::stripLeadingId3v2Tag($part);
-					$part = self::stripLeadingXingFrame($untagged);
-					if ($chunkIndex === 0) {
-						$part = substr($part, 0, strlen($part) - strlen($untagged)) . $part;
-					}
+					$tagLength = strlen($part) - strlen($untagged);
+					$audioFrames = self::stripLeadingXingFrame($untagged);
+					$part = $chunkIndex === 0 ? substr($part, 0, $tagLength) . $audioFrames : $audioFrames;
 					if ($chunkIndex < count($chunks) - 1) {
 						$part = self::stripTrailingId3v1Tag($part);
 					}
