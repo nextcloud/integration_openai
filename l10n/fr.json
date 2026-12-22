@@ -23,6 +23,7 @@
     "Too many files. Max is 500" : "Trop de fichiers. Le nombre maximal est de 500",
     "Could not read audio file." : "Impossible de jouer le fichier audio",
     "Unknown audio subtitling error" : "Erreur inconnue lors du sous-titrage audio",
+    "Unknown audio transcription error" : "Erreur de transcription audio inconnue",
     "Unknown image generation error" : "Erreur de génération d'images inconnue",
     "Only one input image is supported." : "Une seule et unique image est prise en charge en entrée.",
     "Bad HTTP method" : "Mauvaise méthode HTTP",
