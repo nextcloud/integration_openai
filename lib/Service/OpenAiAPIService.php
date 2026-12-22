@@ -1762,8 +1762,9 @@ class OpenAiAPIService {
 			}
 			// an explicit part descriptor rather than $parts[$key]: a numeric
 			// key would become an integer index that array_merge renumbers,
-			// losing the field name on the wire
-			$parts[] = ['name' => $baseKey, 'contents' => self::encodeMultipartValue($value)];
+			// losing the field name on the wire. A declared "[]" suffix is kept:
+			// APIs that document "name[]" may require it even for a single value
+			$parts[] = ['name' => (string)$key, 'contents' => self::encodeMultipartValue($value)];
 		}
 		return array_merge($parts, $params);
 	}
