@@ -182,7 +182,7 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 				'Transcription failed with: ' . $e->getMessage(),
 				$e->getCode(),
 				$e,
-				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]),
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('The task could not be processed.'),
 			);
 		}
 		if (empty(trim($transcription))) {
@@ -251,7 +251,7 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 				"Failed to translate from {$input['origin_language']} to {$input['target_language']}: {$e->getMessage()}",
 				$e->getCode(),
 				$e,
-				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]),
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('The task could not be processed.'),
 			);
 		}
 
@@ -293,7 +293,7 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 				'Text to speech generation failed with: ' . $e->getMessage(),
 				$e->getCode(),
 				$e,
-				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]),
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('The task could not be processed.'),
 			);
 		}
 

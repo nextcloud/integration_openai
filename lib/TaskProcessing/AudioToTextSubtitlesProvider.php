@@ -131,7 +131,7 @@ class AudioToTextSubtitlesProvider implements ISynchronousProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning('OpenAI\'s Whisper transcription failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new UserFacingProcessingException('OpenAI\'s Whisper transcription failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
+			throw new UserFacingProcessingException('OpenAI\'s Whisper transcription failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('The task could not be processed.'));
 		}
 	}
 }

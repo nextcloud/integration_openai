@@ -896,7 +896,12 @@ class OpenAiAPIService {
 			}
 		} catch (NotPermittedException|LockedException|GenericFileException $e) {
 			$this->logger->warning('Could not read audio file: ' . $file->getPath() . '. Error: ' . $e->getMessage(), ['app' => Application::APP_ID]);
-			throw new Exception($this->l10n->t('Could not read audio file.'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				'Could not read audio file: ' . $e->getMessage(),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				$e,
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('Could not read the audio file.'),
+			);
 		} catch (Exception $e) {
 			if ($parts !== []) {
 				$this->logger->warning(
@@ -1662,9 +1667,8 @@ class OpenAiAPIService {
 					? 'Invalid API Key/Basic Auth: '
 					: ''
 			) . (
-				isset($parsedResponseBody['error']) && isset($parsedResponseBody['error']['message'])
-					? $parsedResponseBody['error']['message']
-					: $e->getMessage()
+				self::errorMessageFromResponseBody($parsedResponseBody)
+					?? $e->getMessage()
 			);
 			if ($e->getResponse()->getStatusCode() == 401 && $e->getResponse()->getStatusCode() < 500) {
 				throw new UserFacingProcessingException(
@@ -1687,14 +1691,22 @@ class OpenAiAPIService {
 					userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$service->getDisplayName()]),
 				);
 			}
-			// other 4xx rejections report a problem with the request itself
-			// (too long an input, an unknown model, ...): the backend's own
-			// message tells the user what to fix
-			if ($e->getResponse()->getStatusCode() >= 400 && isset($parsedResponseBody['error']['message'])) {
+			// other 4xx rejections report a problem with the request itself:
+			// for 400 and 422 the backend's own message usually tells the user
+			// what to fix (too long an input, an unknown model, ...), while
+			// 403/404/429 responses are about the admin's account or
+			// configuration and can carry details like billing advice or
+			// organization IDs, so those get a fixed message
+			if ($e->getResponse()->getStatusCode() >= 400) {
+				$reason = in_array($e->getResponse()->getStatusCode(), [400, 422], true)
+					? self::errorMessageFromResponseBody($parsedResponseBody)
+					: null;
 				throw new UserFacingProcessingException(
 					'API request error: ' . $errorMessage,
 					intval($e->getCode()),
-					userFacingMessage: $this->taskUserL10n->get($userId)->t('%1$s API error: %2$s', [$service->getDisplayName(), $errorMessage]),
+					userFacingMessage: $reason !== null
+						? $this->taskUserL10n->get($userId)->t('%1$s API error: %2$s', [$service->getDisplayName(), $reason])
+						: $this->taskUserL10n->get($userId)->t('%s API error: The request was rejected by the AI backend. Contact your system administrator.', [$service->getDisplayName()]),
 				);
 			}
 			throw new Exception(
@@ -1711,6 +1723,45 @@ class OpenAiAPIService {
 				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not reachable. Contact your system administrator.', [$service->getDisplayName()]),
 			);
 		}
+	}
+
+	/**
+	 * Reads the backend's own message from a JSON error body: OpenAI uses
+	 * `error.message`, other OpenAI-compatible backends `{"error": "..."}`,
+	 * `{"message": "..."}` or FastAPI-style `{"detail": [{"msg": "..."}]}`.
+	 *
+	 * @param array<string, mixed>|null $parsedResponseBody
+	 * @return string|null
+	 */
+	private static function errorMessageFromResponseBody(?array $parsedResponseBody): ?string {
+		if ($parsedResponseBody === null) {
+			return null;
+		}
+		if (isset($parsedResponseBody['error'])) {
+			if (is_string($parsedResponseBody['error'])) {
+				return $parsedResponseBody['error'];
+			}
+			if (is_array($parsedResponseBody['error'])
+				&& isset($parsedResponseBody['error']['message'])
+				&& is_string($parsedResponseBody['error']['message'])) {
+				return $parsedResponseBody['error']['message'];
+			}
+		}
+		if (isset($parsedResponseBody['message']) && is_string($parsedResponseBody['message'])) {
+			return $parsedResponseBody['message'];
+		}
+		if (isset($parsedResponseBody['detail'])) {
+			if (is_string($parsedResponseBody['detail'])) {
+				return $parsedResponseBody['detail'];
+			}
+			if (is_array($parsedResponseBody['detail'])) {
+				$messages = array_filter(array_column($parsedResponseBody['detail'], 'msg'), 'is_string');
+				if ($messages !== []) {
+					return implode('; ', $messages);
+				}
+			}
+		}
+		return null;
 	}
 
 	/**

@@ -202,7 +202,7 @@ class AudioToAudioChatProvider implements ISynchronousProvider {
 				throw $e;
 			} catch (\Throwable $e) {
 				$this->logger->warning($serviceName . ' text to speech generation failed with: ' . $e->getMessage(), ['exception' => $e]);
-				throw new UserFacingProcessingException($serviceName . ' text to speech generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
+				throw new UserFacingProcessingException($serviceName . ' text to speech generation failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('The task could not be processed.'));
 			}
 		} else {
 			$output = base64_decode($message['audio']['data']);
@@ -224,7 +224,7 @@ class AudioToAudioChatProvider implements ISynchronousProvider {
 			throw $e;
 		} catch (\Throwable $e) {
 			$this->logger->warning($serviceName . ' audio input transcription failed with: ' . $e->getMessage(), ['exception' => $e]);
-			throw new UserFacingProcessingException($serviceName . ' audio input transcription failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
+			throw new UserFacingProcessingException($serviceName . ' audio input transcription failed with: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('The task could not be processed.'));
 		}
 
 		return $result;
