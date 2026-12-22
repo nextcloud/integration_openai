@@ -154,7 +154,7 @@ class TopicsProvider implements ISynchronousProvider {
 			} catch (UserFacingProcessingException $e) {
 				throw $e;
 			} catch (\Throwable $e) {
-				throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
+				throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('The task could not be processed.'));
 			}
 
 			// Each prompt chunk should return a non-empty array of completions, this will return false if at least one array is empty

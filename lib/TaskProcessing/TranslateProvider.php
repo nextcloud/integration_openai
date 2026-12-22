@@ -158,7 +158,7 @@ class TranslateProvider implements IProvider, ISynchronousOptionsAwareProvider {
 				"Failed to translate from {$fromLanguage} to {$toLanguage}: {$e->getMessage()}",
 				$e->getCode(),
 				$e,
-				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]),
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('The task could not be processed.'),
 			);
 		}
 	}

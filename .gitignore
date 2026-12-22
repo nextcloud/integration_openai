@@ -8,7 +8,7 @@ js/
 .vscode-upload.json
 .*.sw*
 node_modules
-/vendor/
+/vendor
 .php-cs-fixer.cache
 /tests/.phpunit*
-/vendor-bin/**/vendor/
+/vendor-bin/**/vendor

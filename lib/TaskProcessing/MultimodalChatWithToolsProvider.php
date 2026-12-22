@@ -204,7 +204,7 @@ class MultimodalChatWithToolsProvider implements IProvider, ISynchronousOptionsA
 		} catch (UserFacingProcessingException $e) {
 			throw $e;
 		} catch (\Throwable $e) {
-			throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$this->service->getDisplayName()]));
+			throw new UserFacingProcessingException('OpenAI/LocalAI request failed: ' . $e->getMessage(), 0, $e, userFacingMessage: $this->taskUserL10n->get($userId)->t('The task could not be processed.'));
 		}
 		$messages = $returnValue['messages'] ?? [];
 		$toolCalls = $returnValue['tool_calls'] ?? [];

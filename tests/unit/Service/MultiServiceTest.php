@@ -734,6 +734,118 @@ class MultiServiceTest extends TestCase {
 		}
 	}
 
+	public function testRateLimitRejectionUsesFixedUserFacingMessage(): void {
+		// a 429 body can carry billing advice or organization IDs that users
+		// cannot act on, so it gets the fixed message; the full text stays in
+		// the technical message and the logs
+		$service = $this->addService([
+			'url' => self::SPEECH_BASE,
+			'api_key' => self::APIKEY_SPEECH,
+			'tts_models' => [self::SPEECH_MODEL],
+		]);
+		$this->iClient->method('post')->willThrowException(
+			new \GuzzleHttp\Exception\ClientException(
+				'Client error',
+				new \GuzzleHttp\Psr7\Request('POST', self::SPEECH_BASE . '/audio/speech'),
+				new \GuzzleHttp\Psr7\Response(429, ['Content-Type' => 'application/json'], json_encode(['error' => ['message' => 'Organization acme-123 is out of credit, upgrade the plan']])),
+			)
+		);
+
+		try {
+			$this->openAiApiService->requestSpeechCreation(self::TEST_USER1, $service, 'say it', self::SPEECH_MODEL, Application::DEFAULT_SPEECH_VOICE);
+			$this->fail('Expected the 429 rejection to surface');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			$this->assertStringNotContainsString('acme-123', (string)$e->getUserFacingMessage());
+			$this->assertStringContainsString('rejected', (string)$e->getUserFacingMessage());
+			$this->assertStringContainsString('acme-123', $e->getMessage());
+		}
+	}
+
+	public function testClientErrorReadsOtherErrorBodyShapes(): void {
+		// OpenAI-compatible backends report the reason as `{"error": "..."}`,
+		// `{"message": "..."}` or FastAPI-style `{"detail": [{"msg": "..."}]}`
+		$service = $this->addService([
+			'url' => self::SPEECH_BASE,
+			'api_key' => self::APIKEY_SPEECH,
+			'tts_models' => [self::SPEECH_MODEL],
+		]);
+		$exception = static fn (int $status, array $body) => new \GuzzleHttp\Exception\ClientException(
+			'Client error',
+			new \GuzzleHttp\Psr7\Request('POST', self::SPEECH_BASE . '/audio/speech'),
+			new \GuzzleHttp\Psr7\Response($status, ['Content-Type' => 'application/json'], json_encode($body)),
+		);
+		$this->iClient->method('post')->willReturnOnConsecutiveCalls(
+			$this->throwException($exception(400, ['error' => 'the file is corrupted'])),
+			$this->throwException($exception(422, ['detail' => [['msg' => 'prompt is required'], ['msg' => 'unknown model']]])),
+			$this->throwException($exception(400, ['message' => 'voice is not supported'])),
+			$this->throwException($exception(403, ['message' => 'the account has no access'])),
+		);
+
+		$call = function () use ($service): void {
+			$this->openAiApiService->requestSpeechCreation(self::TEST_USER1, $service, 'say it', self::SPEECH_MODEL, Application::DEFAULT_SPEECH_VOICE);
+		};
+
+		try {
+			$call();
+			$this->fail('Expected the 400 rejection to surface');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			$this->assertStringContainsString('the file is corrupted', (string)$e->getUserFacingMessage());
+		}
+		try {
+			$call();
+			$this->fail('Expected the 422 rejection to surface');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			$this->assertStringContainsString('prompt is required', (string)$e->getUserFacingMessage());
+			$this->assertStringContainsString('unknown model', (string)$e->getUserFacingMessage());
+		}
+		try {
+			$call();
+			$this->fail('Expected the 400 rejection to surface');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			$this->assertStringContainsString('voice is not supported', (string)$e->getUserFacingMessage());
+		}
+		try {
+			$call();
+			$this->fail('Expected the 403 rejection to surface');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			// 403 is about the admin's account, so the fixed message is used
+			$this->assertStringNotContainsString('no access', (string)$e->getUserFacingMessage());
+			$this->assertStringContainsString('rejected', (string)$e->getUserFacingMessage());
+		}
+	}
+
+	public function testProviderCatchAllReportsNeutralMessage(): void {
+		// failures before any request is sent (locked file, database error)
+		// must not be reported as the AI backend being unavailable
+		$service = $this->addService([
+			'url' => self::SPEECH_BASE,
+			'api_key' => self::APIKEY_SPEECH,
+			'stt_models' => [self::TRANSCRIPTION_MODEL],
+		]);
+		$l10n = $this->createMock(\OCP\IL10N::class);
+		$l10n->method('t')->willReturnCallback(static fn (string $text, array $parameters = []) => vsprintf($text, $parameters));
+		$apiService = $this->createMock(OpenAiAPIService::class);
+		$apiService->method('transcribeFile')->willThrowException(new \Exception('database is gone'));
+		$provider = new \OCA\OpenAi\TaskProcessing\AudioToTextProvider(
+			$apiService,
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$l10n,
+			$service,
+			self::TRANSCRIPTION_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $l10n),
+		);
+
+		$file = $this->createMock(\OCP\Files\File::class);
+		$file->method('isReadable')->willReturn(true);
+
+		try {
+			$provider->process(self::TEST_USER1, ['input' => $file], static fn () => null);
+			$this->fail('Expected the failure to surface');
+		} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+			$this->assertSame('The task could not be processed.', $e->getUserFacingMessage());
+		}
+	}
+
 	public function testFailedAudioTranscriptionSurfacesTheTaskMessage(): void {
 		$taskManager = $this->createMock(\OCP\TaskProcessing\IManager::class);
 		$taskManager->method('getAvailableTaskTypes')->willReturn([\OCP\TaskProcessing\TaskTypes\AudioToText::ID => true]);
