@@ -1750,7 +1750,7 @@ class OpenAiAPIService {
 			}
 
 			if (isset($choice['message']['content'])) {
-				if (is_string($choice['message']['content']) && $choice['message']['content'] !== '') {
+				if (is_string($choice['message']['content'])) {
 					$completions['messages'][] = $choice['message']['content'];
 				} elseif (is_array($choice['message']['content'])) {
 					// Handles more complex mistral message content (TODO: missing reasoning for now look at https://github.com/nextcloud/integration_openai/pull/409#discussion_r3638108824)
@@ -1775,7 +1775,7 @@ class OpenAiAPIService {
 		// error every provider reports a generic "No result" failure.
 		if (
 			$hitTokenLimit
-			&& $completions['messages'] === []
+			&& array_filter($completions['messages'], static fn (string $message) => $message !== '') === []
 			&& $completions['tool_calls'] === []
 			&& $completions['audio_messages'] === []
 			&& $completions['images'] === []
