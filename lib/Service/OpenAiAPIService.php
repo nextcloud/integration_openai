@@ -1383,8 +1383,8 @@ class OpenAiAPIService {
 		}
 
 		// The validator rejects audio the caller cannot use before the speech
-		// quota records the request's characters, so a failed synthesis is
-		// never charged. A response without audio delivers nothing either.
+		// quota records this request's characters, so a rejected response is
+		// not charged. A response without audio delivers nothing either.
 		if ($audioValidator !== null) {
 			$audioValidator(is_string($apiResponse['body'] ?? null) ? $apiResponse['body'] : null);
 		}

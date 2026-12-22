@@ -82,8 +82,8 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 	}
 
 	/**
-	 * Remove a leading Xing/Info frame: it indexes a single file's frame count
-	 * and seek table, so a joined stream must not inherit the first part's one
+	 * Remove a leading Xing/Info frame: it indexes one part's frame count
+	 * and seek table, so a joined stream must not keep any of them
 	 */
 	private static function stripLeadingXingFrame(string $audio): string {
 		if (strlen($audio) < 8 || ord($audio[0]) !== 0xFF || (ord($audio[1]) & 0xE0) !== 0xE0) {
@@ -234,16 +234,16 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 					$chunks = $textChunks;
 				}
 			}
-			// Reject up front when the chunks to send cannot fit in the
-			// remaining quota, so a failed synthesis never consumes the chunks
-			// that did complete.
+			// Reject up front when the chunks to send exceed the remaining
+			// quota, so a run that cannot finish does not charge for the
+			// part that would have completed before hitting the limit.
 			$charsToSend = array_sum(array_map('mb_strlen', $chunks));
 			if ($this->openAiAPIService->isQuotaExceeded($userId, Application::QUOTA_TYPE_SPEECH, $this->service, $charsToSend)) {
 				throw new UserFacingProcessingException('Speech generation quota exceeded', userFacingMessage: $this->l->t('The input is too long for your remaining speech generation quota'));
 			}
 			$audioParts = [];
-			// Rejected parts must run before the request's characters reach the
-			// speech quota, so audio the user never gets is never charged.
+			// The validator runs before the request's characters are recorded
+			// against the speech quota, so a rejected part is not charged.
 			$audioValidator = function (?string $part) use ($chunks): void {
 				if ($part === null) {
 					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
@@ -277,15 +277,13 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 					// Metadata tags of later parts would end up in the middle of
 					// the concatenated stream where strict decoders reject them;
 					// the first part keeps its leading tag as the file's
-					// metadata. A Xing/Info header in that first part indexes
-					// only this part's frames: kept in the joined stream it
-					// reports a wrong total duration, so the frame drops too.
+					// metadata. Every part's leading Xing/Info frame indexes
+					// only that part's frames — kept at a join it both reports
+					// a wrong duration and plays as a frame of silence.
 					$untagged = self::stripLeadingId3v2Tag($part);
+					$part = self::stripLeadingXingFrame($untagged);
 					if ($chunkIndex === 0) {
-						$part = substr($part, 0, strlen($part) - strlen($untagged))
-							. self::stripLeadingXingFrame($untagged);
-					} else {
-						$part = $untagged;
+						$part = substr($part, 0, strlen($part) - strlen($untagged)) . $part;
 					}
 					if ($chunkIndex < count($chunks) - 1) {
 						$part = self::stripTrailingId3v1Tag($part);
