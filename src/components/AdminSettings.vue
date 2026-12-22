@@ -396,6 +396,14 @@ export default {
 					quotas: service.quotas,
 				}
 
+			// the payload above is normalized (trimmed, parsed) — the merge after
+			// the response compares each returned field against what the form held
+			// when this request was built, so the raw snapshot is the reference
+			const sentValues = {}
+			for (const key of Object.keys(values)) {
+				sentValues[key] = service[key] ?? null
+			}
+
 			if (sensitive && !await this.confirmPasswordOrCancel()) {
 				return
 			}
@@ -417,7 +425,7 @@ export default {
 				for (const [key, value] of Object.entries(returned)) {
 					if (current === undefined
 						|| !(key in values)
-						|| JSON.stringify(current[key] ?? null) === JSON.stringify(values[key] ?? null)) {
+						|| JSON.stringify(current[key] ?? null) === JSON.stringify(sentValues[key] ?? null)) {
 						merged[key] = value
 					}
 				}

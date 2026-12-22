@@ -430,4 +430,28 @@ class QuotaTest extends TestCase {
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 	}
 
+	public function testBracketedScalarNameKeepsItsSuffix(): void {
+		// a scalar value typed under a list-style name still goes out with the
+		// "[]" the admin declared — some APIs expect it even for one value
+		$this->service = $this->servicesService->updateService($this->service->getId(), [
+			'api_key' => 'test-key',
+			'stt_extra_params' => '{"timestamp_granularities[]":"word"}',
+		]);
+
+		$file = $this->createMock(File::class);
+		$this->audioTranscodingService->method('prepareForTranscription')->willReturn($this->fakeAudioChunks());
+		$this->captureMultipart($this->jsonResponse([
+			'text' => 'Hello',
+			'segments' => [['end' => 4.0]],
+		]));
+
+		$this->openAiApiService->transcribeFile(self::TEST_USER1, $this->service, $file);
+
+		$names = $this->multipartPartNames();
+		$this->assertContains('timestamp_granularities[]', $names);
+		$this->assertNotContains('timestamp_granularities', $names);
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
 }
