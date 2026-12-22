@@ -970,6 +970,10 @@ class OpenAiAPIService {
 		} else {
 			$params['language'] = $language;
 		}
+		// OpenAI only accepts timestamp_granularities with verbose_json output
+		if ($responseFormat !== 'verbose_json') {
+			unset($extraParams['timestamp_granularities'], $extraParams['timestamp_granularities[]']);
+		}
 		$endpoint = $translate ? 'audio/translations' : 'audio/transcriptions';
 		$contentType = 'multipart/form-data';
 		$params = self::mergeExtraMultipartParams($params, $extraParams);
@@ -1010,8 +1014,18 @@ class OpenAiAPIService {
 		}
 
 		// Extract audio duration from response and store it as quota usage:
+		// verbose_json always carries `duration`; `segments` only appears when
+		// segment granularity was requested, so a word-only response would
+		// otherwise bypass the quota entirely
 		if (isset($response['segments'])) {
 			$audioDuration = intval(round(floatval(array_pop($response['segments'])['end'])));
+		} elseif (isset($response['duration'])) {
+			$audioDuration = intval(round(floatval($response['duration'])));
+		} else {
+			$audioDuration = null;
+		}
+
+		if ($audioDuration !== null) {
 
 			if ($audioDuration < 0) {
 				$this->logger->warning('Audio duration is less than 0: ' . $audioDuration);
@@ -1203,7 +1217,7 @@ class OpenAiAPIService {
 				],
 			];
 		}
-		$params = self::mergeExtraMultipartParams($params, $service->getImageExtraParamsArray());
+		$params = self::mergeExtraMultipartParams($params, $service->getImageEditExtraParamsArray());
 
 		return $this->request($userId, $service, 'images/edits', $params, 'POST', 'multipart/form-data');
 	}
@@ -1241,7 +1255,7 @@ class OpenAiAPIService {
 		if ($model !== null) {
 			$params['model'] = $model;
 		}
-		$params = self::mergeExtraMultipartParams($params, $service->getImageExtraParamsArray());
+		$params = self::mergeExtraMultipartParams($params, $service->getImageEditExtraParamsArray());
 
 		return $this->request($userId, $service, 'images/edits', $params, 'POST', 'multipart/form-data');
 	}
@@ -1280,7 +1294,7 @@ class OpenAiAPIService {
 		if ($model !== null) {
 			$params['model'] = $model;
 		}
-		$params = self::mergeExtraParams($params, $service->getImageExtraParamsArray());
+		$params = self::mergeExtraParams($params, $service->getImageEditExtraParamsArray());
 
 		return $this->request($userId, $service, 'images', $params, 'POST');
 	}
@@ -1314,7 +1328,7 @@ class OpenAiAPIService {
 		if ($model !== null) {
 			$params['model'] = $model;
 		}
-		$params = self::mergeExtraParams($params, $service->getImageExtraParamsArray());
+		$params = self::mergeExtraParams($params, $service->getImageEditExtraParamsArray());
 
 		return $this->request($userId, $service, 'images/generations', $params, 'POST');
 	}
@@ -1731,23 +1745,25 @@ class OpenAiAPIService {
 		}
 		$parts = [];
 		foreach ($extraParams ?? [] as $key => $value) {
-			if (array_key_exists($key, $params) || isset($reservedNames[$key])) {
+			// admins may copy list fields from the API reference with the "[]"
+			// suffix (e.g. "timestamp_granularities[]"); the plain name is what
+			// must match built-in parameters, so a scalar "image" can no more
+			// slip next to the "image[]" upload than a list can
+			$baseKey = str_ends_with((string)$key, '[]') ? substr((string)$key, 0, -2) : (string)$key;
+			if (array_key_exists($baseKey, $params) || isset($reservedNames[$baseKey]) || isset($reservedNames[$baseKey . '[]'])) {
 				// a parameter the code sets always wins over an extra of the same name
 				continue;
 			}
 			if (is_array($value) && array_is_list($value)) {
-				if (isset($reservedNames[$key . '[]'])) {
-					continue;
-				}
 				foreach ($value as $item) {
-					$parts[] = ['name' => $key . '[]', 'contents' => self::encodeMultipartValue($item)];
+					$parts[] = ['name' => $baseKey . '[]', 'contents' => self::encodeMultipartValue($item)];
 				}
 				continue;
 			}
 			// an explicit part descriptor rather than $parts[$key]: a numeric
 			// key would become an integer index that array_merge renumbers,
 			// losing the field name on the wire
-			$parts[] = ['name' => (string)$key, 'contents' => self::encodeMultipartValue($value)];
+			$parts[] = ['name' => $baseKey, 'contents' => self::encodeMultipartValue($value)];
 		}
 		return array_merge($parts, $params);
 	}

@@ -848,7 +848,7 @@ class MultiServiceTest extends TestCase {
 			'url' => self::IMAGE_BASE,
 			'api_key' => self::APIKEY_IMAGE,
 			'image_models' => [self::IMAGE_MODEL],
-			'image_extra_params' => '{"image": ["https://example.com/reference.png"], "output_format": "png"}',
+			'image_edit_extra_params' => '{"image": ["https://example.com/reference.png"], "output_format": "png"}',
 		]);
 
 		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);

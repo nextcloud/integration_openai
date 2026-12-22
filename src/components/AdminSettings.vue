@@ -369,6 +369,7 @@ export default {
 					use_max_completion_tokens_param: service.use_max_completion_tokens_param,
 					llm_extra_params: service.llm_extra_params,
 					image_extra_params: service.image_extra_params,
+					image_edit_extra_params: service.image_edit_extra_params,
 					stt_extra_params: service.stt_extra_params,
 					tts_extra_params: service.tts_extra_params,
 					max_tokens: parseInt(service.max_tokens) || 1,
@@ -406,11 +407,17 @@ export default {
 				const response = await axios.put(url, { values })
 				// the backend normalizes some values, so follow what it stored —
 				// but a field edited again since this request started keeps its
-				// newer value instead of the older one this response carries
+				// newer value instead of the older one this response carries.
+				// The object captured before the await is stale: applyToService
+				// splices in a fresh object on every edit, so the comparison has
+				// to read the current array entry, not the captured reference
 				const returned = this.withoutSecrets(response.data)
+				const current = this.services.find(s => s.id === serviceId)
 				const merged = {}
 				for (const [key, value] of Object.entries(returned)) {
-					if (!(key in values) || JSON.stringify(service[key] ?? null) === JSON.stringify(values[key] ?? null)) {
+					if (current === undefined
+						|| !(key in values)
+						|| JSON.stringify(current[key] ?? null) === JSON.stringify(values[key] ?? null)) {
 						merged[key] = value
 					}
 				}

@@ -360,9 +360,25 @@
 								class="input"
 								:error="!isExtraParamsValid(extraParams.image, 'image')"
 								:helper-text="isExtraParamsValid(extraParams.image, 'image') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
-								:label="t('integration_openai', 'Extra image model parameters')"
+								:label="t('integration_openai', 'Extra image generation parameters')"
 								:placeholder="'{&quot;quality&quot;:&quot;hd&quot;}'"
 								@update:model-value="onExtraParamsInput('image')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
+						</div>
+						<div class="line">
+							<NcTextField
+								:id="'openai-image-edit-extra-params-' + service.id"
+								v-model="extraParams.imageEdit"
+								class="input"
+								:error="!isExtraParamsValid(extraParams.imageEdit, 'imageEdit')"
+								:helper-text="isExtraParamsValid(extraParams.imageEdit, 'imageEdit') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:label="t('integration_openai', 'Extra image editing parameters')"
+								:placeholder="'{&quot;input_fidelity&quot;:&quot;high&quot;}'"
+								@update:model-value="onExtraParamsInput('imageEdit')" />
 							<NcButton variant="tertiary" :title="extraParamHint">
 								<template #icon>
 									<HelpCircleOutlineIcon />
@@ -556,6 +572,7 @@ export default {
 			extraParams: {
 				text: this.service.llm_extra_params ?? '',
 				image: this.service.image_extra_params ?? '',
+				imageEdit: this.service.image_edit_extra_params ?? '',
 				stt: this.service.stt_extra_params ?? '',
 				tts: this.service.tts_extra_params ?? '',
 			},
@@ -669,6 +686,11 @@ export default {
 				this.extraParams.image = value ?? ''
 			}
 		},
+		'service.image_edit_extra_params'(value) {
+			if (this.isExtraParamsValid(this.extraParams.imageEdit, 'imageEdit')) {
+				this.extraParams.imageEdit = value ?? ''
+			}
+		},
 		'service.stt_extra_params'(value) {
 			if (this.isExtraParamsValid(this.extraParams.stt, 'stt')) {
 				this.extraParams.stt = value ?? ''
@@ -727,7 +749,7 @@ export default {
 		onExtraParamsInput(modality) {
 			const value = this.extraParams[modality]
 			if (this.isExtraParamsValid(value, modality)) {
-				const key = modality === 'text' ? 'llm_extra_params' : modality + '_extra_params'
+				const key = { text: 'llm_extra_params', imageEdit: 'image_edit_extra_params' }[modality] ?? modality + '_extra_params'
 				this.onInput({ [key]: value.trim() })
 			}
 		},
