@@ -424,7 +424,12 @@ class OpenAiAPIService {
 
 		if (!isset($response['choices'])) {
 			$this->logger->warning('Text generation error: ' . json_encode($response));
-			throw new Exception($this->l10n->t('Unknown text generation error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				$this->l10n->t('Unknown text generation error'),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				null,
+				$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+			);
 		}
 
 		if (isset($response['usage'], $response['usage']['total_tokens'])) {
@@ -977,7 +982,12 @@ class OpenAiAPIService {
 		if (in_array($responseFormat, Application::SUPPORTED_SUBTITLE_FORMATS)) {
 			if (!isset($response['body'])) {
 				$this->logger->warning('Audio subtitling error: ' . json_encode($response));
-				throw new Exception($this->l10n->t('Unknown audio subtitling error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+				throw new UserFacingProcessingException(
+					$this->l10n->t('Unknown audio subtitling error'),
+					Http::STATUS_INTERNAL_SERVER_ERROR,
+					null,
+					$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+				);
 			}
 
 			// Extract audio duration from response and store it as quota usage:
@@ -1004,7 +1014,12 @@ class OpenAiAPIService {
 
 		if (!isset($response['text'])) {
 			$this->logger->warning('Audio transcription error: ' . json_encode($response));
-			throw new Exception($this->l10n->t('Unknown audio transcription error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				$this->l10n->t('Unknown audio transcription error'),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				null,
+				$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+			);
 		}
 
 		// Extract audio duration from response and store it as quota usage:
@@ -1066,7 +1081,12 @@ class OpenAiAPIService {
 
 		if (!isset($apiResponse['data']) || !is_array($apiResponse['data'])) {
 			$this->logger->warning('OpenAI image generation error', ['api_response' => $apiResponse]);
-			throw new Exception($this->l10n->t('Unknown image generation error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				$this->l10n->t('Unknown image generation error'),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				null,
+				$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+			);
 		} else {
 			try {
 				$this->createQuotaUsage($userId ?? '', Application::QUOTA_TYPE_IMAGE, $n, $service);
@@ -1149,7 +1169,12 @@ class OpenAiAPIService {
 
 		if (!isset($apiResponse['data']) || !is_array($apiResponse['data'])) {
 			$this->logger->warning('OpenAI image edit error', ['api_response' => $apiResponse]);
-			throw new Exception($this->l10n->t('Unknown image generation error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				$this->l10n->t('Unknown image generation error'),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				null,
+				$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+			);
 		}
 
 		try {
