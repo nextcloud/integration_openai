@@ -387,7 +387,7 @@
 								:model-value="String(service.tts_input_limit ?? (service.is_using_openai ? 4096 : 0))"
 								class="input"
 								type="number"
-								:label="t('integration_openai', 'Max characters per speech request')"
+								:label="t('integration_openai', 'Max bytes per speech request')"
 								@update:model-value="onTtsInputLimitInput" />
 							<NcButton variant="tertiary"
 								:title="t('integration_openai', 'Longer inputs are synthesized in parts which are concatenated (0 means the service accepts any length)')">

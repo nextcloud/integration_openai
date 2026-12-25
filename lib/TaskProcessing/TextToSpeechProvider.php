@@ -64,7 +64,9 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 		}
 		$sizeBytes = array_values(unpack('C4', substr($audio, 6, 4)));
 		$size = ($sizeBytes[0] & 0x7F) << 21 | ($sizeBytes[1] & 0x7F) << 14 | ($sizeBytes[2] & 0x7F) << 7 | ($sizeBytes[3] & 0x7F);
-		$tagSize = 10 + $size + ((ord($audio[5]) & 0x10) !== 0 ? 10 : 0);
+		// the footer-present bit is defined for ID3v2.4 only; on a v2.3 tag it
+		// is undefined and an encoder setting it must not eat real audio
+		$tagSize = 10 + $size + ((ord($audio[3]) === 0x04 && (ord($audio[5]) & 0x10) !== 0) ? 10 : 0);
 		if ($tagSize > strlen($audio)) {
 			return $audio;
 		}
@@ -115,7 +117,10 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 		// the channel mode sits in the fourth header byte, and the marker's
 		// offset counts from the frame start, header included
 		$mono = (($fourth >> 6) & 0x03) === 0x03;
-		$xingOffset = 4 + ($version === 3 ? ($mono ? 17 : 32) : ($mono ? 9 : 17));
+		// a clear protection bit means a 2-byte CRC-16 sits between the header
+		// and the side information (e.g. lame --protect)
+		$crc = ($second & 0x01) === 0 ? 2 : 0;
+		$xingOffset = 4 + $crc + ($version === 3 ? ($mono ? 17 : 32) : ($mono ? 9 : 17));
 		$marker = substr($audio, $xingOffset, 4);
 		if ($marker !== 'Xing' && $marker !== 'Info') {
 			return $audio;
@@ -249,13 +254,6 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 				}
-				// Concatenation and tag stripping are only safe for MP3 parts.
-				// A service answering another format gets a clear error rather
-				// than a concatenated stream that no decoder can read.
-				if (count($chunks) > 1 && FileFormatDetector::getAudioExtension($part) !== 'mp3') {
-					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
-					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
-				}
 				// An empty part is not speech: either the server returned nothing
 				// or the part was only metadata — a tag signature alone passes
 				// format detection, so the check discounts the tags whichever
@@ -264,6 +262,13 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 				if (self::stripTrailingId3v1Tag(self::stripLeadingId3v2Tag($part)) === '') {
 					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
+				}
+				// Concatenation and tag stripping are only safe for MP3 parts.
+				// A service answering another format gets a clear error rather
+				// than a concatenated stream that no decoder can read.
+				if (count($chunks) > 1 && FileFormatDetector::getAudioExtension($part) !== 'mp3') {
+					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
+					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
 				}
 			};
 			foreach ($chunks as $chunkIndex => $chunk) {
