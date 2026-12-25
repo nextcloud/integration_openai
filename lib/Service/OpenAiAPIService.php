@@ -1655,6 +1655,10 @@ class OpenAiAPIService {
 			}
 			$responseBody = $e->getResponse()->getBody();
 			$parsedResponseBody = json_decode($responseBody, true);
+			if (!is_array($parsedResponseBody)) {
+				// some backends answer an error as a bare JSON scalar
+				$parsedResponseBody = null;
+			}
 			if ($logErrors) {
 				if ($e->getResponse()->getStatusCode() === 404) {
 					$this->logger->debug('API request error : ' . $e->getMessage(), ['response_body' => $responseBody, 'exception' => $e]);
