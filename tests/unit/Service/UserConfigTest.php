@@ -23,7 +23,6 @@ use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
 use OCP\Config\IUserConfig;
 use OCP\DB\QueryBuilder\IQueryBuilder;
-use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
 use OCP\Security\ICrypto;
@@ -230,7 +229,21 @@ class UserConfigTest extends TestCase {
 	 * A row written by the old code: non-lazy, unflagged, type-mixed
 	 */
 	private function seedLegacyUserValue(string $userId, string $key, string $value): void {
-		\OCP\Server::get(IConfig::class)->setUserValue($userId, Application::APP_ID, $key, $value);
+		// insert the row directly: setUserValue goes through the config
+		// lexicon and stores lazy, which is the migration's output, not
+		// the legacy state it must convert
+		$qb = $this->db->getQueryBuilder();
+		$qb->insert('preferences')
+			->values([
+				'userid' => $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR),
+				'appid' => $qb->createNamedParameter(Application::APP_ID, IQueryBuilder::PARAM_STR),
+				'configkey' => $qb->createNamedParameter($key, IQueryBuilder::PARAM_STR),
+				'configvalue' => $qb->createNamedParameter($value, IQueryBuilder::PARAM_STR),
+				'type' => $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT),
+				'flags' => $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT),
+				'lazy' => $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT),
+			])
+			->executeStatement();
 		// the user config caches keep no trace of the seeding path
 		$this->userConfig->clearCacheAll();
 	}
@@ -249,6 +262,10 @@ class UserConfigTest extends TestCase {
 		$this->seedLegacyUserValue(self::TEST_USER, 'service_' . $id . '_basic_user', 'bob');
 		$this->seedLegacyUserValue(self::TEST_USER, 'service_' . $id . '_basic_password', $this->crypto->encrypt('legacy-pass'));
 		$this->seedLegacyUserValue(self::TEST_USER, 'stt_language', 'de');
+
+		// the seeds are non-lazy like the rows the migration meets in
+		// production, or the lazy assertions below could not fail
+		$this->assertSame(0, (int)$this->storedUserValue(self::TEST_USER, 'service_' . $id . '_api_key')['lazy']);
 
 		$this->runMigration();
 
@@ -277,7 +294,8 @@ class UserConfigTest extends TestCase {
 
 		// a stored value that is not valid ICrypto ciphertext, e.g. after
 		// corruption, reads back as an absent credential
-		$this->seedLegacyUserValue(self::TEST_USER, 'service_' . $id . '_api_key', '!!!not-ciphertext!!!');
+		$this->userConfig->setValueString(self::TEST_USER, Application::APP_ID, 'service_' . $id . '_api_key', '!!!not-ciphertext!!!', lazy: true);
+		$this->userConfig->clearCacheAll();
 
 		$this->assertSame('', $this->servicesService->getUserApiKey(self::TEST_USER, $id));
 	}

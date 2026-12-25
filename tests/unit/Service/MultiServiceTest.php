@@ -110,6 +110,7 @@ class MultiServiceTest extends TestCase {
 	private function createApiService(
 		AudioTranscodingService $audioTranscodingService,
 		?\Psr\Log\LoggerInterface $logger = null,
+		bool $isCLI = true,
 	): OpenAiAPIService {
 		$l10n = $this->createMock(\OCP\IL10N::class);
 		$l10n->method('t')->willReturnCallback(static fn (string $text, array $parameters = []) => vsprintf($text, $parameters));
@@ -136,7 +137,7 @@ class MultiServiceTest extends TestCase {
 			$this->servicesService,
 			$audioTranscodingService,
 			$this->clientService,
-			true,
+			$isCLI,
 			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $l10n),
 		);
 	}
@@ -743,6 +744,11 @@ class MultiServiceTest extends TestCase {
 			'api_key' => self::APIKEY_SPEECH,
 			'tts_models' => [self::SPEECH_MODEL],
 		]);
+		// isCLI=false so the 429 backoff path does not run real sleeps
+		$this->openAiApiService = $this->createApiService(
+			$this->createMock(AudioTranscodingService::class),
+			isCLI: false,
+		);
 		$this->iClient->method('post')->willThrowException(
 			new \GuzzleHttp\Exception\ClientException(
 				'Client error',
