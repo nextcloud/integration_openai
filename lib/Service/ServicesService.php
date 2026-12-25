@@ -441,7 +441,9 @@ class ServicesService {
 				throw new Exception($extraParamsKey . ' must be a JSON object');
 			}
 			$decodedExtraParams = get_object_vars($decodedExtraParams);
-			if ($extraParamsKey !== 'llm_extra_params' && (!empty($decodedExtraParams['stream']) || !empty($decodedExtraParams['stream_format']))) {
+			// 'audio' is stream_format's documented non-streamed value — only
+			// an actual streaming mode must be rejected
+			if ($extraParamsKey !== 'llm_extra_params' && (!empty($decodedExtraParams['stream']) || ($decodedExtraParams['stream_format'] ?? null) === 'sse')) {
 				throw new Exception($extraParamsKey . ' cannot enable streaming: this endpoint does not support streamed responses');
 			}
 		}

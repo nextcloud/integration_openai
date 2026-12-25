@@ -398,9 +398,13 @@ export default {
 
 			// the payload above is normalized (trimmed, parsed) — the merge after
 			// the response compares each returned field against what the form held
-			// when this request was built, so the raw snapshot is the reference
+			// when this request was built, so the raw snapshot is the reference.
+			// It covers every field, not only the sent ones: a plain save does
+			// not send url/basic_user and a sensitive save sends nothing else —
+			// an edit to such a field during the request must win over the
+			// response the same way an edit to a sent field does
 			const sentValues = {}
-			for (const key of Object.keys(values)) {
+			for (const key of Object.keys(service)) {
 				sentValues[key] = service[key] ?? null
 			}
 
@@ -421,10 +425,13 @@ export default {
 				// to read the current array entry, not the captured reference
 				const returned = this.withoutSecrets(response.data)
 				const current = this.services.find(s => s.id === serviceId)
+				// computed fields are always taken; every other returned field
+				// yields to a local edit made while the request was in flight
+				const computedKeys = ['id', 'display_name', 'is_using_openai', 'model_endpoint_url']
 				const merged = {}
 				for (const [key, value] of Object.entries(returned)) {
 					if (current === undefined
-						|| !(key in values)
+						|| computedKeys.includes(key)
 						|| JSON.stringify(current[key] ?? null) === JSON.stringify(sentValues[key] ?? null)) {
 						merged[key] = value
 					}
