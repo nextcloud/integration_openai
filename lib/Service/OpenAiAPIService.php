@@ -1018,7 +1018,7 @@ class OpenAiAPIService {
 		// verbose_json always carries `duration`; `segments` only appears when
 		// segment granularity was requested, so a word-only response would
 		// otherwise bypass the quota entirely
-		if (isset($response['segments'])) {
+		if (!empty($response['segments'])) {
 			$audioDuration = intval(round(floatval(array_pop($response['segments'])['end'])));
 		} elseif (isset($response['duration'])) {
 			$audioDuration = intval(round(floatval($response['duration'])));

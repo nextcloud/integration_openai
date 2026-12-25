@@ -945,6 +945,15 @@ class MultiServiceTest extends TestCase {
 		}
 	}
 
+	public function testNonStreamingStreamFormatIsAccepted(): void {
+		// 'audio' is stream_format's documented non-streamed mode — pinning it
+		// explicitly must not trip the streaming rejection
+		foreach (['image_extra_params', 'image_edit_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+			$service = $this->addService(['url' => self::SPEECH_BASE, $key => '{"stream_format": "audio"}']);
+			$this->assertNotNull($service);
+		}
+	}
+
 	public function testEmptyListExtraParamsAreAccepted(): void {
 		// versions that wrote the parameters as a JSON list stored "[]", and
 		// the saved value is resent with every unrelated settings update

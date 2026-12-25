@@ -443,7 +443,10 @@ class ServiceConfig implements JsonSerializable {
 	 * @return array<string, mixed>|null
 	 */
 	public function getLlmExtraParamsArray(): ?array {
-		return self::decodeExtraParams($this->llmExtraParams);
+		// both callers (chat and completions) manage `stream` themselves —
+		// dropping a stored flag keeps it out of the non-streamed completions
+		// body where it would break the response
+		return self::decodeExtraParams($this->llmExtraParams, true);
 	}
 
 	/**

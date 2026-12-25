@@ -223,7 +223,7 @@
 								v-model="extraParams.text"
 								class="input"
 								:error="!isExtraParamsValid(extraParams.text, 'text')"
-								:helper-text="isExtraParamsValid(extraParams.text, 'text') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:helper-text="extraParamsHint(extraParams.text, 'text')"
 								:label="t('integration_openai', 'Extra completion model parameters')"
 								:placeholder="'{&quot;temperature&quot;:0.7}'"
 								@update:model-value="onExtraParamsInput('text')" />
@@ -359,7 +359,7 @@
 								v-model="extraParams.image"
 								class="input"
 								:error="!isExtraParamsValid(extraParams.image, 'image')"
-								:helper-text="isExtraParamsValid(extraParams.image, 'image') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:helper-text="extraParamsHint(extraParams.image, 'image')"
 								:label="t('integration_openai', 'Extra image generation parameters')"
 								:placeholder="'{&quot;quality&quot;:&quot;hd&quot;}'"
 								@update:model-value="onExtraParamsInput('image')" />
@@ -375,7 +375,7 @@
 								v-model="extraParams.imageEdit"
 								class="input"
 								:error="!isExtraParamsValid(extraParams.imageEdit, 'imageEdit')"
-								:helper-text="isExtraParamsValid(extraParams.imageEdit, 'imageEdit') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:helper-text="extraParamsHint(extraParams.imageEdit, 'imageEdit')"
 								:label="t('integration_openai', 'Extra image editing parameters')"
 								:placeholder="'{&quot;input_fidelity&quot;:&quot;high&quot;}'"
 								@update:model-value="onExtraParamsInput('imageEdit')" />
@@ -395,7 +395,7 @@
 								v-model="extraParams.stt"
 								class="input"
 								:error="!isExtraParamsValid(extraParams.stt, 'stt')"
-								:helper-text="isExtraParamsValid(extraParams.stt, 'stt') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:helper-text="extraParamsHint(extraParams.stt, 'stt')"
 								:label="t('integration_openai', 'Extra transcription model parameters')"
 								:placeholder="'{&quot;diarization&quot;:&quot;true&quot;}'"
 								@update:model-value="onExtraParamsInput('stt')" />
@@ -439,7 +439,7 @@
 								v-model="extraParams.tts"
 								class="input"
 								:error="!isExtraParamsValid(extraParams.tts, 'tts')"
-								:helper-text="isExtraParamsValid(extraParams.tts, 'tts') ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:helper-text="extraParamsHint(extraParams.tts, 'tts')"
 								:label="t('integration_openai', 'Extra speech model parameters')"
 								:placeholder="'{&quot;speed&quot;:1.25}'"
 								@update:model-value="onExtraParamsInput('tts')" />
@@ -724,27 +724,41 @@ export default {
 			this.$emit('save-sensitive', values)
 		},
 		isExtraParamsValid(value, modality) {
+			return this.extraParamsError(value, modality) === null
+		},
+		extraParamsError(value, modality) {
 			if (value.trim() === '') {
-				return true
+				return null
 			}
 			try {
 				const parsed = JSON.parse(value)
 				// the backend accepts an empty list as "no parameters" — that
 				// is how older versions stored them — but rejects a non-empty one
 				if (parsed === null || typeof parsed !== 'object' || (Array.isArray(parsed) && parsed.length !== 0)) {
-					return false
+					return 'json'
 				}
 				// only the text endpoint supports streamed responses. The
 				// backend's check is PHP's !empty(): false, 0, "", "0", null
-				// and [] all count as disabled, so they must not be rejected here
+				// and [] all count as disabled, so they must not be rejected here.
+				// 'audio' is stream_format's documented non-streamed value.
 				const streamingEnabled = (v) => v !== undefined && v !== null && v !== false && v !== 0 && v !== '' && v !== '0' && !(Array.isArray(v) && v.length === 0)
-				if (modality !== 'text' && (streamingEnabled(parsed.stream) || streamingEnabled(parsed.stream_format))) {
-					return false
+				if (modality !== 'text' && (streamingEnabled(parsed.stream) || parsed.stream_format === 'sse')) {
+					return 'streaming'
 				}
-				return true
+				return null
 			} catch {
-				return false
+				return 'json'
 			}
+		},
+		extraParamsHint(value, modality) {
+			const error = this.extraParamsError(value, modality)
+			if (error === 'streaming') {
+				return t('integration_openai', 'Streaming parameters cannot be used: this endpoint does not support streamed responses')
+			}
+			if (error === 'json') {
+				return t('integration_openai', 'Not a JSON object yet, so it is not saved')
+			}
+			return ''
 		},
 		onExtraParamsInput(modality) {
 			const value = this.extraParams[modality]
