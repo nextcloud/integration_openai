@@ -970,8 +970,9 @@ class OpenAiAPIService {
 		} else {
 			$params['language'] = $language;
 		}
-		// OpenAI only accepts timestamp_granularities with verbose_json output
-		if ($responseFormat !== 'verbose_json') {
+		// OpenAI only accepts timestamp_granularities with verbose_json output,
+		// and the translations endpoint does not accept it at all
+		if ($translate || $responseFormat !== 'verbose_json') {
 			unset($extraParams['timestamp_granularities'], $extraParams['timestamp_granularities[]']);
 		}
 		$endpoint = $translate ? 'audio/translations' : 'audio/transcriptions';
@@ -1706,12 +1707,6 @@ class OpenAiAPIService {
 	}
 
 	/**
-	 * Rewinds the streams of a multipart upload so that it can be sent again
-	 *
-	 * @param array<string, mixed> $params
-	 * @return bool false if one of the streams cannot be rewound
-	 */
-	/**
 	 * Extra parameters configured on a service, merged under the request
 	 * parameters so a value the code sets is never overridden by the admin.
 	 *
@@ -1780,6 +1775,12 @@ class OpenAiAPIService {
 		};
 	}
 
+	/**
+	 * Rewinds the streams of a multipart upload so that it can be sent again
+	 *
+	 * @param array<string, mixed> $params
+	 * @return bool false if one of the streams cannot be rewound
+	 */
 	public static function rewindUploadStreams(array $params): bool {
 		foreach ($params as $value) {
 			if (is_array($value) && ($value['contents'] ?? null) instanceof StreamInterface) {

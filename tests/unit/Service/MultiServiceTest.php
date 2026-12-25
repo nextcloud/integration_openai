@@ -56,6 +56,13 @@ class MultiServiceTest extends TestCase {
 	public const REQUEST_TIMEOUT_TRANSCRIPTION = 14;
 	public const TRANSCRIPTION_MODEL = 'my-whisper-model';
 	public const TEXT_MODEL = 'my/text-model';
+	private const EXTRA_PARAMS_GETTERS = [
+		'llm_extra_params' => 'getLlmExtraParamsArray',
+		'image_extra_params' => 'getImageExtraParamsArray',
+		'image_edit_extra_params' => 'getImageEditExtraParamsArray',
+		'stt_extra_params' => 'getSttExtraParamsArray',
+		'tts_extra_params' => 'getTtsExtraParamsArray',
+	];
 
 	private OpenAiAPIService $openAiApiService;
 	private ServicesService $servicesService;
@@ -907,7 +914,7 @@ class MultiServiceTest extends TestCase {
 	}
 
 	public function testMalformedModalityExtraParamsAreRejected(): void {
-		foreach (['image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+		foreach (['image_extra_params', 'image_edit_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
 			try {
 				$this->addService(['url' => self::SPEECH_BASE, $key => 'not json']);
 				$this->fail($key . ': malformed JSON should be rejected');
@@ -918,7 +925,7 @@ class MultiServiceTest extends TestCase {
 	}
 
 	public function testStreamingExtraParamsAreRejected(): void {
-		foreach (['image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+		foreach (['image_extra_params', 'image_edit_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
 			foreach (['{"stream": true}', '{"stream_format": "sse"}'] as $extraParams) {
 				try {
 					$this->addService(['url' => self::SPEECH_BASE, $key => $extraParams]);
@@ -931,19 +938,19 @@ class MultiServiceTest extends TestCase {
 	}
 
 	public function testDisabledStreamingExtraParamsAreAccepted(): void {
-		foreach (['image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+		foreach (self::EXTRA_PARAMS_GETTERS as $key => $getter) {
 			$service = $this->addService(['url' => self::SPEECH_BASE, $key => '{"stream": false}']);
 			// a disabled streaming flag must not reach the request body either
-			$this->assertSame([], $service->{'get' . ucfirst(explode('_', $key)[0]) . 'ExtraParamsArray'}());
+			$this->assertSame([], $service->{$getter}());
 		}
 	}
 
 	public function testEmptyListExtraParamsAreAccepted(): void {
 		// versions that wrote the parameters as a JSON list stored "[]", and
 		// the saved value is resent with every unrelated settings update
-		foreach (['llm_extra_params', 'image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+		foreach (self::EXTRA_PARAMS_GETTERS as $key => $getter) {
 			$service = $this->addService(['url' => self::SPEECH_BASE, $key => '[]']);
-			$this->assertNull($service->{'get' . ucfirst(explode('_', $key)[0]) . 'ExtraParamsArray'}());
+			$this->assertNull($service->{$getter}());
 		}
 	}
 
@@ -974,7 +981,7 @@ class MultiServiceTest extends TestCase {
 	}
 
 	public function testListExtraParamsAreRejected(): void {
-		foreach (['llm_extra_params', 'image_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
+		foreach (['llm_extra_params', 'image_extra_params', 'image_edit_extra_params', 'stt_extra_params', 'tts_extra_params'] as $key) {
 			try {
 				$this->addService(['url' => self::SPEECH_BASE, $key => '[1, 2]']);
 				$this->fail($key . ': a JSON list should be rejected');
