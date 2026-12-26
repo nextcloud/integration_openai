@@ -220,14 +220,14 @@
 						<div class="line">
 							<NcTextField
 								:id="'openai-llm-extra-params-' + service.id"
-								v-model="llmExtraParams"
+								v-model="extraParams.text"
 								class="input"
-								:error="!llmExtraParamsValid"
-								:helper-text="llmExtraParamsValid ? '' : t('integration_openai', 'Not a JSON object yet, so it is not saved')"
+								:error="!isExtraParamsValid(extraParams.text, 'text')"
+								:helper-text="extraParamsHint(extraParams.text, 'text')"
 								:label="t('integration_openai', 'Extra completion model parameters')"
 								:placeholder="'{&quot;temperature&quot;:0.7}'"
-								@update:model-value="onLlmExtraParamsInput" />
-							<NcButton variant="tertiary" :title="llmExtraParamHint">
+								@update:model-value="onExtraParamsInput('text')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
 								<template #icon>
 									<HelpCircleOutlineIcon />
 								</template>
@@ -353,6 +353,58 @@
 							@update:model-value="onInput({ image_request_auth: $event })">
 							{{ t('integration_openai', 'Use authentication for image retrieval request') }}
 						</NcCheckboxRadioSwitch>
+						<div class="line">
+							<NcTextField
+								:id="'openai-image-extra-params-' + service.id"
+								v-model="extraParams.image"
+								class="input"
+								:error="!isExtraParamsValid(extraParams.image, 'image')"
+								:helper-text="extraParamsHint(extraParams.image, 'image')"
+								:label="t('integration_openai', 'Extra image generation parameters')"
+								:placeholder="'{&quot;quality&quot;:&quot;hd&quot;}'"
+								@update:model-value="onExtraParamsInput('image')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
+						</div>
+						<div class="line">
+							<NcTextField
+								:id="'openai-image-edit-extra-params-' + service.id"
+								v-model="extraParams.imageEdit"
+								class="input"
+								:error="!isExtraParamsValid(extraParams.imageEdit, 'imageEdit')"
+								:helper-text="extraParamsHint(extraParams.imageEdit, 'imageEdit')"
+								:label="t('integration_openai', 'Extra image editing parameters')"
+								:placeholder="'{&quot;input_fidelity&quot;:&quot;high&quot;}'"
+								@update:model-value="onExtraParamsInput('imageEdit')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
+						</div>
+					</template>
+
+					<!-- Transcription options -->
+					<template v-if="modality.key === 'stt'">
+						<div class="line">
+							<NcTextField
+								:id="'openai-stt-extra-params-' + service.id"
+								v-model="extraParams.stt"
+								class="input"
+								:error="!isExtraParamsValid(extraParams.stt, 'stt')"
+								:helper-text="extraParamsHint(extraParams.stt, 'stt')"
+								:label="t('integration_openai', 'Extra transcription model parameters')"
+								:placeholder="'{&quot;diarization&quot;:&quot;true&quot;}'"
+								@update:model-value="onExtraParamsInput('stt')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
+						</div>
 					</template>
 
 					<!-- Speech options -->
@@ -380,6 +432,22 @@
 								:options="service.tts_voices"
 								:input-label="t('integration_openai', 'Default voice to use')"
 								@update:model-value="onInput({ default_tts_voice: $event ?? '' })" />
+						</div>
+						<div class="line">
+							<NcTextField
+								:id="'openai-tts-extra-params-' + service.id"
+								v-model="extraParams.tts"
+								class="input"
+								:error="!isExtraParamsValid(extraParams.tts, 'tts')"
+								:helper-text="extraParamsHint(extraParams.tts, 'tts')"
+								:label="t('integration_openai', 'Extra speech model parameters')"
+								:placeholder="'{&quot;speed&quot;:1.25}'"
+								@update:model-value="onExtraParamsInput('tts')" />
+							<NcButton variant="tertiary" :title="extraParamHint">
+								<template #icon>
+									<HelpCircleOutlineIcon />
+								</template>
+							</NcButton>
 						</div>
 					</template>
 				</div>
@@ -501,7 +569,13 @@ export default {
 			// both are edited locally so that a half-typed value is not sent to
 			// the backend, which rejects it and would then also refuse every
 			// other property of the same request
-			llmExtraParams: this.service.llm_extra_params ?? '',
+			extraParams: {
+				text: this.service.llm_extra_params ?? '',
+				image: this.service.image_extra_params ?? '',
+				imageEdit: this.service.image_edit_extra_params ?? '',
+				stt: this.service.stt_extra_params ?? '',
+				tts: this.service.tts_extra_params ?? '',
+			},
 			defaultImageSize: this.service.default_image_size ?? '',
 			// to prevent some browsers from filling fields with remembered passwords
 			readonly: true,
@@ -510,23 +584,12 @@ export default {
 			// so that expanding a service again does not re-query the service
 			modelsLoaded: false,
 			detecting: false,
-			llmExtraParamHint: t('integration_openai', 'JSON object. Check the API documentation to get the list of all available parameters. For example: {example}', { example: '{"stop":".","temperature":0.7}' }, null, { escape: false, sanitize: false }),
+			extraParamHint: t('integration_openai', 'JSON object. Check the API documentation to get the list of all available parameters. For example: {example}', { example: '{"stop":".","temperature":0.7}' }, null, { escape: false, sanitize: false }),
 			defaultImageSizeParamHint: t('integration_openai', 'Must be in 256x256 format (default is {default})', { default: '1024x1024' }),
 		}
 	},
 
 	computed: {
-		llmExtraParamsValid() {
-			if (this.llmExtraParams.trim() === '') {
-				return true
-			}
-			try {
-				const parsed = JSON.parse(this.llmExtraParams)
-				return parsed !== null && typeof parsed === 'object'
-			} catch {
-				return false
-			}
-		},
 		defaultImageSizeValid() {
 			const size = this.defaultImageSize.trim()
 			return size === '' || /^\d+x\d+$/.test(size)
@@ -614,8 +677,28 @@ export default {
 		// the backend normalizes what it stored, so follow it unless the admin
 		// is in the middle of typing something else
 		'service.llm_extra_params'(value) {
-			if (this.llmExtraParamsValid) {
-				this.llmExtraParams = value ?? ''
+			if (this.isExtraParamsValid(this.extraParams.text, 'text')) {
+				this.extraParams.text = value ?? ''
+			}
+		},
+		'service.image_extra_params'(value) {
+			if (this.isExtraParamsValid(this.extraParams.image, 'image')) {
+				this.extraParams.image = value ?? ''
+			}
+		},
+		'service.image_edit_extra_params'(value) {
+			if (this.isExtraParamsValid(this.extraParams.imageEdit, 'imageEdit')) {
+				this.extraParams.imageEdit = value ?? ''
+			}
+		},
+		'service.stt_extra_params'(value) {
+			if (this.isExtraParamsValid(this.extraParams.stt, 'stt')) {
+				this.extraParams.stt = value ?? ''
+			}
+		},
+		'service.tts_extra_params'(value) {
+			if (this.isExtraParamsValid(this.extraParams.tts, 'tts')) {
+				this.extraParams.tts = value ?? ''
 			}
 		},
 		'service.default_image_size'(value) {
@@ -640,9 +723,48 @@ export default {
 		onSensitiveInput(values) {
 			this.$emit('save-sensitive', values)
 		},
-		onLlmExtraParamsInput() {
-			if (this.llmExtraParamsValid) {
-				this.onInput({ llm_extra_params: this.llmExtraParams.trim() })
+		isExtraParamsValid(value, modality) {
+			return this.extraParamsError(value, modality) === null
+		},
+		extraParamsError(value, modality) {
+			if (value.trim() === '') {
+				return null
+			}
+			try {
+				const parsed = JSON.parse(value)
+				// the backend accepts an empty list as "no parameters" — that
+				// is how older versions stored them — but rejects a non-empty one
+				if (parsed === null || typeof parsed !== 'object' || (Array.isArray(parsed) && parsed.length !== 0)) {
+					return 'json'
+				}
+				// only the text endpoint supports streamed responses. The
+				// backend's check is PHP's !empty(): false, 0, "", "0", null
+				// and [] all count as disabled, so they must not be rejected here.
+				// 'audio' is stream_format's documented non-streamed value.
+				const streamingEnabled = (v) => v !== undefined && v !== null && v !== false && v !== 0 && v !== '' && v !== '0' && !(Array.isArray(v) && v.length === 0)
+				if (modality !== 'text' && (streamingEnabled(parsed.stream) || parsed.stream_format === 'sse')) {
+					return 'streaming'
+				}
+				return null
+			} catch {
+				return 'json'
+			}
+		},
+		extraParamsHint(value, modality) {
+			const error = this.extraParamsError(value, modality)
+			if (error === 'streaming') {
+				return t('integration_openai', 'Streaming parameters cannot be used: this endpoint does not support streamed responses')
+			}
+			if (error === 'json') {
+				return t('integration_openai', 'Not a JSON object yet, so it is not saved')
+			}
+			return ''
+		},
+		onExtraParamsInput(modality) {
+			const value = this.extraParams[modality]
+			if (this.isExtraParamsValid(value, modality)) {
+				const key = { text: 'llm_extra_params', imageEdit: 'image_edit_extra_params' }[modality] ?? modality + '_extra_params'
+				this.onInput({ [key]: value.trim() })
 			}
 		},
 		onDefaultImageSizeInput() {

@@ -797,8 +797,10 @@ class OpenAiAPIService {
 			unset($params['n']);
 		}
 		if ($stream && $service->isUsingOpenAi()) {
+			$streamOptions = $params['stream_options'] ?? null;
 			$params['stream_options'] = array_merge(
-				is_array($params['stream_options'] ?? null) ? $params['stream_options'] : [],
+				is_array($streamOptions) ? $streamOptions
+					: ($streamOptions instanceof \stdClass ? get_object_vars($streamOptions) : []),
 				['include_usage' => true],
 			);
 		}
@@ -960,11 +962,22 @@ class OpenAiAPIService {
 		if ($language === 'default') {
 			$language = $this->openAiSettingsService->getUserSTTLanguage($userId);
 		}
-		if ($language !== 'detect_language') {
+		$extraParams = $service->getSttExtraParamsArray();
+		if ($language === 'detect_language') {
+			// language detection is expressed by the absence of the field, so
+			// the extra parameters must not pin it to a fixed value
+			unset($extraParams['language']);
+		} else {
 			$params['language'] = $language;
+		}
+		// OpenAI only accepts timestamp_granularities with verbose_json output,
+		// and the translations endpoint does not accept it at all
+		if ($translate || $responseFormat !== 'verbose_json') {
+			unset($extraParams['timestamp_granularities'], $extraParams['timestamp_granularities[]']);
 		}
 		$endpoint = $translate ? 'audio/translations' : 'audio/transcriptions';
 		$contentType = 'multipart/form-data';
+		$params = self::mergeExtraMultipartParams($params, $extraParams);
 
 		$response = $this->request($userId, $service, $endpoint, $params, 'POST', $contentType);
 
@@ -1002,8 +1015,18 @@ class OpenAiAPIService {
 		}
 
 		// Extract audio duration from response and store it as quota usage:
-		if (isset($response['segments'])) {
+		// verbose_json always carries `duration`; `segments` only appears when
+		// segment granularity was requested, so a word-only response would
+		// otherwise bypass the quota entirely
+		if (!empty($response['segments'])) {
 			$audioDuration = intval(round(floatval(array_pop($response['segments'])['end'])));
+		} elseif (isset($response['duration'])) {
+			$audioDuration = intval(round(floatval($response['duration'])));
+		} else {
+			$audioDuration = null;
+		}
+
+		if ($audioDuration !== null) {
 
 			if ($audioDuration < 0) {
 				$this->logger->warning('Audio duration is less than 0: ' . $audioDuration);
@@ -1055,6 +1078,7 @@ class OpenAiAPIService {
 		if ($modelParam !== null) {
 			$params['model'] = $modelParam;
 		}
+		$params = self::mergeExtraParams($params, $service->getImageExtraParamsArray());
 
 		$apiResponse = $this->request($userId, $service, 'images/generations', $params, 'POST');
 
@@ -1194,6 +1218,7 @@ class OpenAiAPIService {
 				],
 			];
 		}
+		$params = self::mergeExtraMultipartParams($params, $service->getImageEditExtraParamsArray());
 
 		return $this->request($userId, $service, 'images/edits', $params, 'POST', 'multipart/form-data');
 	}
@@ -1231,6 +1256,7 @@ class OpenAiAPIService {
 		if ($model !== null) {
 			$params['model'] = $model;
 		}
+		$params = self::mergeExtraMultipartParams($params, $service->getImageEditExtraParamsArray());
 
 		return $this->request($userId, $service, 'images/edits', $params, 'POST', 'multipart/form-data');
 	}
@@ -1269,6 +1295,7 @@ class OpenAiAPIService {
 		if ($model !== null) {
 			$params['model'] = $model;
 		}
+		$params = self::mergeExtraParams($params, $service->getImageEditExtraParamsArray());
 
 		return $this->request($userId, $service, 'images', $params, 'POST');
 	}
@@ -1302,6 +1329,7 @@ class OpenAiAPIService {
 		if ($model !== null) {
 			$params['model'] = $model;
 		}
+		$params = self::mergeExtraParams($params, $service->getImageEditExtraParamsArray());
 
 		return $this->request($userId, $service, 'images/generations', $params, 'POST');
 	}
@@ -1364,6 +1392,7 @@ class OpenAiAPIService {
 		if (!$service->isUsingMistral()) {
 			$params['speed'] = $speed;
 		}
+		$params = self::mergeExtraParams($params, $service->getTtsExtraParamsArray());
 
 		$apiResponse = $this->request($userId, $service, 'audio/speech', $params, 'POST');
 
@@ -1675,6 +1704,75 @@ class OpenAiAPIService {
 				userFacingMessage: $this->l10n->t('%s API error: AI backend is currently not reachable. Contact your system administrator.', [$service->getDisplayName()]),
 			);
 		}
+	}
+
+	/**
+	 * Extra parameters configured on a service, merged under the request
+	 * parameters so a value the code sets is never overridden by the admin.
+	 *
+	 * @param array<string, mixed> $params
+	 * @param array<string, mixed>|null $extraParams
+	 * @return array<string, mixed>
+	 */
+	private static function mergeExtraParams(array $params, ?array $extraParams): array {
+		return $extraParams === null ? $params : array_merge($extraParams, $params);
+	}
+
+	/**
+	 * Multipart form fields cannot carry nested values, so the extra parameters
+	 * are flattened before being merged: lists become repeated "key[]" parts
+	 * (the convention used by the OpenAI SDK for e.g. timestamp_granularities),
+	 * other non-scalar values become a JSON string.
+	 *
+	 * @param array<string, mixed> $params
+	 * @param array<string, mixed>|null $extraParams
+	 * @return array<int|string, mixed>
+	 */
+	private static function mergeExtraMultipartParams(array $params, ?array $extraParams): array {
+		// part names already used by the built-in upload descriptors (e.g.
+		// "image[]" for image edits) are reserved and cannot be reused by the
+		// extra parameters, which would send text where files are expected
+		$reservedNames = [];
+		foreach ($params as $value) {
+			if (is_array($value) && isset($value['name']) && is_string($value['name'])) {
+				$reservedNames[$value['name']] = true;
+			}
+		}
+		$parts = [];
+		foreach ($extraParams ?? [] as $key => $value) {
+			// admins may copy list fields from the API reference with the "[]"
+			// suffix (e.g. "timestamp_granularities[]"); the plain name is what
+			// must match built-in parameters, so a scalar "image" can no more
+			// slip next to the "image[]" upload than a list can
+			$baseKey = str_ends_with((string)$key, '[]') ? substr((string)$key, 0, -2) : (string)$key;
+			if (array_key_exists($baseKey, $params) || isset($reservedNames[$baseKey]) || isset($reservedNames[$baseKey . '[]'])) {
+				// a parameter the code sets always wins over an extra of the same name
+				continue;
+			}
+			if (is_array($value) && array_is_list($value)) {
+				foreach ($value as $item) {
+					$parts[] = ['name' => $baseKey . '[]', 'contents' => self::encodeMultipartValue($item)];
+				}
+				continue;
+			}
+			// an explicit part descriptor rather than $parts[$key]: a numeric
+			// key would become an integer index that array_merge renumbers,
+			// losing the field name on the wire. A declared "[]" suffix is kept:
+			// APIs that document "name[]" may require it even for a single value
+			$parts[] = ['name' => (string)$key, 'contents' => self::encodeMultipartValue($value)];
+		}
+		return array_merge($parts, $params);
+	}
+
+	/**
+	 * @param mixed $value
+	 */
+	private static function encodeMultipartValue(mixed $value): string {
+		return match (true) {
+			is_bool($value) => $value ? 'true' : 'false',
+			is_scalar($value) => (string)$value,
+			default => (string)json_encode($value),
+		};
 	}
 
 	/**

@@ -55,6 +55,10 @@ class ServiceConfig implements JsonSerializable {
 		'chat_endpoint_enabled' => 'boolean',
 		'use_max_completion_tokens_param' => 'boolean',
 		'llm_extra_params' => 'string',
+		'image_extra_params' => 'string',
+		'image_edit_extra_params' => 'string',
+		'stt_extra_params' => 'string',
+		'tts_extra_params' => 'string',
 		'max_tokens' => 'integer',
 		'chunk_size' => 'integer',
 		'system_prompt_summary' => 'string',
@@ -113,6 +117,10 @@ class ServiceConfig implements JsonSerializable {
 		private bool $chatEndpointEnabled = true,
 		private ?bool $useMaxCompletionTokensParam = null,
 		private string $llmExtraParams = '',
+		private string $imageExtraParams = '',
+		private string $imageEditExtraParams = '',
+		private string $sttExtraParams = '',
+		private string $ttsExtraParams = '',
 		private int $maxTokens = Application::DEFAULT_MAX_NUM_OF_TOKENS,
 		private int $chunkSize = Application::DEFAULT_CHUNK_SIZE,
 		private string $systemPromptSummary = '',
@@ -179,6 +187,14 @@ class ServiceConfig implements JsonSerializable {
 				case 'use_max_completion_tokens_param': $new->useMaxCompletionTokensParam = $value === null ? null : (bool)$value;
 					break;
 				case 'llm_extra_params': $new->llmExtraParams = (string)$value;
+					break;
+				case 'image_extra_params': $new->imageExtraParams = (string)$value;
+					break;
+				case 'image_edit_extra_params': $new->imageEditExtraParams = (string)$value;
+					break;
+				case 'stt_extra_params': $new->sttExtraParams = (string)$value;
+					break;
+				case 'tts_extra_params': $new->ttsExtraParams = (string)$value;
 					break;
 				case 'max_tokens': $new->maxTokens = max(1, (int)$value);
 					break;
@@ -427,11 +443,61 @@ class ServiceConfig implements JsonSerializable {
 	 * @return array<string, mixed>|null
 	 */
 	public function getLlmExtraParamsArray(): ?array {
-		if ($this->llmExtraParams === '') {
+		// both callers (chat and completions) manage `stream` themselves —
+		// dropping a stored flag keeps it out of the non-streamed completions
+		// body where it would break the response
+		return self::decodeExtraParams($this->llmExtraParams, true);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getImageExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->imageExtraParams, true);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getImageEditExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->imageEditExtraParams, true);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getSttExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->sttExtraParams, true);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function getTtsExtraParamsArray(): ?array {
+		return self::decodeExtraParams($this->ttsExtraParams, true);
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	private static function decodeExtraParams(string $params, bool $dropStreaming = false): ?array {
+		if ($params === '') {
 			return null;
 		}
-		$decoded = json_decode($this->llmExtraParams, true);
-		return is_array($decoded) ? $decoded : null;
+		// decoded non-associatively so nested JSON objects keep their "{}" shape
+		// (an associative decode turns them into empty PHP arrays)
+		$decoded = json_decode($params);
+		if (!$decoded instanceof \stdClass) {
+			return null;
+		}
+		$vars = get_object_vars($decoded);
+		if ($dropStreaming) {
+			// these endpoints never stream: a truthy stream flag is already
+			// rejected on save, and a false one stored to mean "disabled" must
+			// not reach the request body either
+			unset($vars['stream'], $vars['stream_format']);
+		}
+		return $vars;
 	}
 
 	public function getMaxTokens(): int {
@@ -565,6 +631,10 @@ class ServiceConfig implements JsonSerializable {
 			'chat_endpoint_enabled' => $this->chatEndpointEnabled,
 			'use_max_completion_tokens_param' => $this->useMaxCompletionTokensParam,
 			'llm_extra_params' => $this->llmExtraParams,
+			'image_extra_params' => $this->imageExtraParams,
+			'image_edit_extra_params' => $this->imageEditExtraParams,
+			'stt_extra_params' => $this->sttExtraParams,
+			'tts_extra_params' => $this->ttsExtraParams,
 			'max_tokens' => $this->maxTokens,
 			'chunk_size' => $this->chunkSize,
 			'system_prompt_summary' => $this->systemPromptSummary,
