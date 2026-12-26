@@ -60,6 +60,7 @@ class OpenAiAPIService {
 		private AudioTranscodingService $audioTranscodingService,
 		IClientService $clientService,
 		private bool $isCLI,
+		private TaskUserL10n $taskUserL10n,
 	) {
 		// chooseHandler returns a wrapper that chooses the StreamHandler if the request 'stream' option is set
 		/** @psalm-suppress TooManyArguments */
@@ -387,7 +388,7 @@ class OpenAiAPIService {
 	): array {
 
 		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_TEXT, $service)) {
-			throw new Exception($this->l10n->t('Text generation quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
+			throw new UserFacingProcessingException('Text generation quota exceeded', Http::STATUS_TOO_MANY_REQUESTS, userFacingMessage: $this->taskUserL10n->get($userId)->t('Text generation quota exceeded'));
 		}
 
 		$maxTokensLimit = $service->getMaxTokens();
@@ -423,7 +424,12 @@ class OpenAiAPIService {
 
 		if (!isset($response['choices'])) {
 			$this->logger->warning('Text generation error: ' . json_encode($response));
-			throw new Exception($this->l10n->t('Unknown text generation error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				$this->l10n->t('Unknown text generation error'),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				null,
+				$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+			);
 		}
 
 		if (isset($response['usage'], $response['usage']['total_tokens'])) {
@@ -463,7 +469,7 @@ class OpenAiAPIService {
 		bool $includeFileIds = false,
 	): \Generator {
 		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_TEXT, $service)) {
-			throw new Exception($this->l10n->t('Text generation quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
+			throw new UserFacingProcessingException('Text generation quota exceeded', Http::STATUS_TOO_MANY_REQUESTS, userFacingMessage: $this->taskUserL10n->get($userId)->t('Text generation quota exceeded'));
 		}
 
 		$params = $this->buildChatCompletionRequestParams(
@@ -575,7 +581,7 @@ class OpenAiAPIService {
 		bool $includeFileIds = false,
 	): array {
 		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_TEXT, $service)) {
-			throw new Exception($this->l10n->t('Text generation quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
+			throw new UserFacingProcessingException('Text generation quota exceeded', Http::STATUS_TOO_MANY_REQUESTS, userFacingMessage: $this->taskUserL10n->get($userId)->t('Text generation quota exceeded'));
 		}
 
 		$params = $this->buildChatCompletionRequestParams(
@@ -681,7 +687,7 @@ class OpenAiAPIService {
 								'Invalid message history content',
 								0,
 								null,
-								$this->l10n->t('Invalid message history content'),
+								$this->taskUserL10n->get($userId)->t('Invalid message history content'),
 							);
 						}
 						if (!isset($item['type'])) {
@@ -694,7 +700,7 @@ class OpenAiAPIService {
 								'Invalid message history content',
 								0,
 								null,
-								$this->l10n->t('Invalid message history content'),
+								$this->taskUserL10n->get($userId)->t('Invalid message history content'),
 							);
 						}
 						if ($item['type'] === 'file') {
@@ -703,7 +709,7 @@ class OpenAiAPIService {
 									'Invalid message history content',
 									0,
 									null,
-									$this->l10n->t('Invalid message history content'),
+									$this->taskUserL10n->get($userId)->t('Invalid message history content'),
 								);
 							}
 							// If the history contains a file that isn't supported anymore we should skip it so the chat isn't broken
@@ -724,7 +730,7 @@ class OpenAiAPIService {
 		// Attach all files when necessary
 		if ($files !== null && count($files) > 0) {
 			if (count($files) > 500) {
-				throw new UserFacingProcessingException($this->l10n->t('Too many files. Max is 500'), Http::STATUS_BAD_REQUEST);
+				throw new UserFacingProcessingException('Too many files. Max is 500', Http::STATUS_BAD_REQUEST, userFacingMessage: $this->taskUserL10n->get($userId)->t('Too many files. Max is 500'));
 			}
 			$content = [];
 			foreach ($files as $file) {
@@ -869,11 +875,11 @@ class OpenAiAPIService {
 		$uploadLimit = $service->getTranscriptionUploadLimitBytes();
 		$parts = [];
 		try {
-			foreach ($this->audioTranscodingService->prepareForTranscription($file, $service->getTranscriptionChunkSeconds()) as $chunk) {
+			foreach ($this->audioTranscodingService->prepareForTranscription($file, $service->getTranscriptionChunkSeconds(), $userId) as $chunk) {
 				if ($uploadLimit !== null && $chunk['size'] > $uploadLimit) {
 					throw new UserFacingProcessingException(
 						'Audio of ' . $chunk['size'] . ' bytes exceeds the upload limit of ' . $service->getDisplayName() . ' (' . $uploadLimit . ' bytes)',
-						userFacingMessage: $this->l10n->t('The input file is too large for %1$s. A maximum of %2$s MB is allowed.', [
+						userFacingMessage: $this->taskUserL10n->get($userId)->t('The input file is too large for %1$s. A maximum of %2$s MB is allowed.', [
 							$service->getDisplayName(), intdiv($uploadLimit, 1000 * 1000),
 						]),
 					);
@@ -895,7 +901,12 @@ class OpenAiAPIService {
 			}
 		} catch (NotPermittedException|LockedException|GenericFileException $e) {
 			$this->logger->warning('Could not read audio file: ' . $file->getPath() . '. Error: ' . $e->getMessage(), ['app' => Application::APP_ID]);
-			throw new Exception($this->l10n->t('Could not read audio file.'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				'Could not read audio file: ' . $e->getMessage(),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				$e,
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('Could not read the audio file.'),
+			);
 		} catch (Exception $e) {
 			if ($parts !== []) {
 				$this->logger->warning(
@@ -920,7 +931,7 @@ class OpenAiAPIService {
 	 */
 	private function checkTranscriptionQuota(?string $userId, ServiceConfig $service): void {
 		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_TRANSCRIPTION, $service)) {
-			throw new Exception($this->l10n->t('Audio transcription quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
+			throw new UserFacingProcessingException('Audio transcription quota exceeded', Http::STATUS_TOO_MANY_REQUESTS, userFacingMessage: $this->taskUserL10n->get($userId)->t('Audio transcription quota exceeded'));
 		}
 	}
 
@@ -971,7 +982,12 @@ class OpenAiAPIService {
 		if (in_array($responseFormat, Application::SUPPORTED_SUBTITLE_FORMATS)) {
 			if (!isset($response['body'])) {
 				$this->logger->warning('Audio subtitling error: ' . json_encode($response));
-				throw new Exception($this->l10n->t('Unknown audio subtitling error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+				throw new UserFacingProcessingException(
+					$this->l10n->t('Unknown audio subtitling error'),
+					Http::STATUS_INTERNAL_SERVER_ERROR,
+					null,
+					$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+				);
 			}
 
 			// Extract audio duration from response and store it as quota usage:
@@ -998,7 +1014,12 @@ class OpenAiAPIService {
 
 		if (!isset($response['text'])) {
 			$this->logger->warning('Audio transcription error: ' . json_encode($response));
-			throw new Exception($this->l10n->t('Unknown audio transcription error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				$this->l10n->t('Unknown audio transcription error'),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				null,
+				$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+			);
 		}
 
 		// Extract audio duration from response and store it as quota usage:
@@ -1043,7 +1064,7 @@ class OpenAiAPIService {
 		string $size = Application::DEFAULT_DEFAULT_IMAGE_SIZE,
 	): array {
 		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_IMAGE, $service)) {
-			throw new Exception($this->l10n->t('Image generation quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
+			throw new UserFacingProcessingException('Image generation quota exceeded', Http::STATUS_TOO_MANY_REQUESTS, userFacingMessage: $this->taskUserL10n->get($userId)->t('Image generation quota exceeded'));
 		}
 
 		$params = [
@@ -1060,7 +1081,12 @@ class OpenAiAPIService {
 
 		if (!isset($apiResponse['data']) || !is_array($apiResponse['data'])) {
 			$this->logger->warning('OpenAI image generation error', ['api_response' => $apiResponse]);
-			throw new Exception($this->l10n->t('Unknown image generation error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				$this->l10n->t('Unknown image generation error'),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				null,
+				$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+			);
 		} else {
 			try {
 				$this->createQuotaUsage($userId ?? '', Application::QUOTA_TYPE_IMAGE, $n, $service);
@@ -1125,7 +1151,7 @@ class OpenAiAPIService {
 		string $size = Application::DEFAULT_DEFAULT_IMAGE_SIZE,
 	): array {
 		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_IMAGE, $service)) {
-			throw new Exception($this->l10n->t('Image generation quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
+			throw new UserFacingProcessingException('Image generation quota exceeded', Http::STATUS_TOO_MANY_REQUESTS, userFacingMessage: $this->taskUserL10n->get($userId)->t('Image generation quota exceeded'));
 		}
 
 		$modelParam = $this->modelParam($service, $model, Application::DEFAULT_IMAGE_MODEL_ID);
@@ -1143,7 +1169,12 @@ class OpenAiAPIService {
 
 		if (!isset($apiResponse['data']) || !is_array($apiResponse['data'])) {
 			$this->logger->warning('OpenAI image edit error', ['api_response' => $apiResponse]);
-			throw new Exception($this->l10n->t('Unknown image generation error'), Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new UserFacingProcessingException(
+				$this->l10n->t('Unknown image generation error'),
+				Http::STATUS_INTERNAL_SERVER_ERROR,
+				null,
+				$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+			);
 		}
 
 		try {
@@ -1217,7 +1248,7 @@ class OpenAiAPIService {
 				'IONOS image editing supports only one input image',
 				0,
 				null,
-				$this->l10n->t('Only one input image is supported.'),
+				$this->taskUserL10n->get($userId)->t('Only one input image is supported.'),
 			);
 		}
 
@@ -1349,7 +1380,7 @@ class OpenAiAPIService {
 		float $speed = 1,
 	): array {
 		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_SPEECH, $service)) {
-			throw new Exception($this->l10n->t('Speech generation quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
+			throw new UserFacingProcessingException('Speech generation quota exceeded', Http::STATUS_TOO_MANY_REQUESTS, userFacingMessage: $this->taskUserL10n->get($userId)->t('Speech generation quota exceeded'));
 		}
 
 		$params = [
@@ -1488,7 +1519,12 @@ class OpenAiAPIService {
 			];
 
 			if ($serviceUrl === Application::OPENAI_API_BASE_URL && $apiKey === '') {
-				return ['error' => 'An API key is required for api.openai.com'];
+				throw new UserFacingProcessingException(
+					'An API key is required for api.openai.com',
+					Http::STATUS_UNAUTHORIZED,
+					null,
+					$this->taskUserL10n->get($userId)->t('%s API error: no API key is configured. Contact your system administrator.', [$service->getDisplayName()]),
+				);
 			}
 
 			if (!$service->usesBasicAuth()) {
@@ -1558,14 +1594,24 @@ class OpenAiAPIService {
 			} elseif ($method === 'DELETE') {
 				$response = $this->client->delete($url, $options);
 			} else {
-				return ['error' => $this->l10n->t('Bad HTTP method')];
+				throw new UserFacingProcessingException(
+					'Bad HTTP method',
+					0,
+					null,
+					$this->taskUserL10n->get($userId)->t('Internal server error'),
+				);
 			}
 			$body = $response->getBody();
 			$respCode = $response->getStatusCode();
 			$contentTypeHeader = $response->getHeader('Content-Type');
 
 			if ($respCode >= 400) {
-				return ['error' => $this->l10n->t('Bad credentials')];
+				throw new UserFacingProcessingException(
+					'API request error: HTTP ' . $respCode,
+					$respCode,
+					null,
+					$this->taskUserL10n->get($userId)->t('%s API error: the request could not be processed. It may be temporarily unavailable.', [$service->getDisplayName()]),
+				);
 			}
 			if (str_starts_with(strtolower($contentTypeHeader), 'application/json')) {
 				if (is_resource($body)) {
@@ -1573,12 +1619,22 @@ class OpenAiAPIService {
 				}
 				if (!is_string($body)) {
 					$this->logger->warning('Could not read the JSON response body', ['body_type' => gettype($body)]);
-					return ['error' => 'Could not read the JSON response body'];
+					throw new UserFacingProcessingException(
+						'Could not read the JSON response body',
+						0,
+						null,
+						$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+					);
 				}
 				$parsedBody = json_decode($body, true);
 				if ($parsedBody === null) {
 					$this->logger->warning('Could not JSON parse the response', ['body' => $body]);
-					return ['error' => 'Could not JSON parse the response'];
+					throw new UserFacingProcessingException(
+						'Could not JSON parse the response',
+						0,
+						null,
+						$this->taskUserL10n->get($userId)->t('%s API error: the response format is not supported.', [$service->getDisplayName()]),
+					);
 				}
 				if ($stream) {
 					return [
@@ -1624,6 +1680,10 @@ class OpenAiAPIService {
 			}
 			$responseBody = $e->getResponse()->getBody();
 			$parsedResponseBody = json_decode($responseBody, true);
+			if (!is_array($parsedResponseBody)) {
+				// some backends answer an error as a bare JSON scalar
+				$parsedResponseBody = null;
+			}
 			if ($logErrors) {
 				if ($e->getResponse()->getStatusCode() === 404) {
 					$this->logger->debug('API request error : ' . $e->getMessage(), ['response_body' => $responseBody, 'exception' => $e]);
@@ -1633,36 +1693,53 @@ class OpenAiAPIService {
 			}
 			$errorMessage = (
 				$e->getResponse()->getStatusCode() === 401
-					? $this->l10n->t('Invalid API Key/Basic Auth: ')
+					? 'Invalid API Key/Basic Auth: '
 					: ''
 			) . (
-				isset($parsedResponseBody['error']) && isset($parsedResponseBody['error']['message'])
-					? $parsedResponseBody['error']['message']
-					: $e->getMessage()
+				self::errorMessageFromResponseBody($parsedResponseBody)
+					?? $e->getMessage()
 			);
 			if ($e->getResponse()->getStatusCode() == 401 && $e->getResponse()->getStatusCode() < 500) {
 				throw new UserFacingProcessingException(
-					$this->l10n->t('API request error: ') . $errorMessage,
+					'API request error: ' . $errorMessage,
 					intval($e->getCode()),
-					userFacingMessage: $this->l10n->t('%s API error: Invalid API key or invalid Basic Authentication. Contact your system administrator.', [$service->getDisplayName()]),
+					userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: Invalid API key or invalid Basic Authentication. Contact your system administrator.', [$service->getDisplayName()]),
 				);
 			}
 			if ($e->getResponse()->getStatusCode() === Http::STATUS_REQUEST_ENTITY_TOO_LARGE) {
 				throw new UserFacingProcessingException(
-					$this->l10n->t('API request error: ') . $errorMessage,
+					'API request error: ' . $errorMessage,
 					intval($e->getCode()),
-					userFacingMessage: $this->l10n->t('%s API error: The input is too large for the AI backend.', [$service->getDisplayName()]),
+					userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: The input is too large for the AI backend.', [$service->getDisplayName()]),
 				);
 			}
 			if ($e->getResponse()->getStatusCode() >= 500) {
 				throw new UserFacingProcessingException(
-					$this->l10n->t('API request error: ') . $errorMessage,
+					'API request error: ' . $errorMessage,
 					intval($e->getCode()),
-					userFacingMessage: $this->l10n->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$service->getDisplayName()]),
+					userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not available. Contact your system administrator.', [$service->getDisplayName()]),
+				);
+			}
+			// other 4xx rejections report a problem with the request itself:
+			// for 400 and 422 the backend's own message usually tells the user
+			// what to fix (too long an input, an unknown model, ...), while
+			// 403/404/429 responses are about the admin's account or
+			// configuration and can carry details like billing advice or
+			// organization IDs, so those get a fixed message
+			if ($e->getResponse()->getStatusCode() >= 400) {
+				$reason = in_array($e->getResponse()->getStatusCode(), [400, 422], true)
+					? self::errorMessageFromResponseBody($parsedResponseBody)
+					: null;
+				throw new UserFacingProcessingException(
+					'API request error: ' . $errorMessage,
+					intval($e->getCode()),
+					userFacingMessage: $reason !== null
+						? $this->taskUserL10n->get($userId)->t('%1$s API error: %2$s', [$service->getDisplayName(), $reason])
+						: $this->taskUserL10n->get($userId)->t('%s API error: The request was rejected by the AI backend. Contact your system administrator.', [$service->getDisplayName()]),
 				);
 			}
 			throw new Exception(
-				$this->l10n->t('API request error: ') . $errorMessage,
+				'API request error: ' . $errorMessage,
 				intval($e->getCode()),
 			);
 		} catch (ConnectException $e) {
@@ -1670,11 +1747,50 @@ class OpenAiAPIService {
 				$this->logger->warning('API connection error: ' . $e->getMessage(), ['exception' => $e]);
 			}
 			throw new UserFacingProcessingException(
-				$this->l10n->t('API connection error: ') . $e->getMessage(),
+				'API connection error: ' . $e->getMessage(),
 				intval($e->getCode()),
-				userFacingMessage: $this->l10n->t('%s API error: AI backend is currently not reachable. Contact your system administrator.', [$service->getDisplayName()]),
+				userFacingMessage: $this->taskUserL10n->get($userId)->t('%s API error: AI backend is currently not reachable. Contact your system administrator.', [$service->getDisplayName()]),
 			);
 		}
+	}
+
+	/**
+	 * Reads the backend's own message from a JSON error body: OpenAI uses
+	 * `error.message`, other OpenAI-compatible backends `{"error": "..."}`,
+	 * `{"message": "..."}` or FastAPI-style `{"detail": [{"msg": "..."}]}`.
+	 *
+	 * @param array<string, mixed>|null $parsedResponseBody
+	 * @return string|null
+	 */
+	private static function errorMessageFromResponseBody(?array $parsedResponseBody): ?string {
+		if ($parsedResponseBody === null) {
+			return null;
+		}
+		if (isset($parsedResponseBody['error'])) {
+			if (is_string($parsedResponseBody['error'])) {
+				return $parsedResponseBody['error'];
+			}
+			if (is_array($parsedResponseBody['error'])
+				&& isset($parsedResponseBody['error']['message'])
+				&& is_string($parsedResponseBody['error']['message'])) {
+				return $parsedResponseBody['error']['message'];
+			}
+		}
+		if (isset($parsedResponseBody['message']) && is_string($parsedResponseBody['message'])) {
+			return $parsedResponseBody['message'];
+		}
+		if (isset($parsedResponseBody['detail'])) {
+			if (is_string($parsedResponseBody['detail'])) {
+				return $parsedResponseBody['detail'];
+			}
+			if (is_array($parsedResponseBody['detail'])) {
+				$messages = array_filter(array_column($parsedResponseBody['detail'], 'msg'), 'is_string');
+				if ($messages !== []) {
+					return implode('; ', $messages);
+				}
+			}
+		}
+		return null;
 	}
 
 	/**

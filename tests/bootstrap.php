@@ -25,3 +25,7 @@ if (!interface_exists(\OCP\TaskProcessing\ISynchronousOptionsAwareProvider::clas
 }
 
 Server::get(IAppManager::class)->loadApp('integration_openai');
+// loadApp boots the app but only Installer calls register() for it; the
+// config lexicon is declared in register(), so lazy registration is needed
+// for the lazy-storage forcing to exist in tests as it does in production
+\OCP\Server::get(\OC\AppFramework\Bootstrap\Coordinator::class)->runLazyRegistration('integration_openai');
