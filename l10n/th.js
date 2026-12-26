@@ -18,6 +18,7 @@ OC.L10N.register(
     "Request timeout (seconds)" : "หมดเวลาคำขอ (วินาที)",
     "Authentication" : "การตรวจสอบสิทธิ์",
     "Authentication method" : "วิธีการตรวจสอบความถูกต้อง",
-    "Images" : "รูปภาพ"
+    "Images" : "รูปภาพ",
+    "Question" : "คำถาม"
 },
 "nplurals=1; plural=0;");
