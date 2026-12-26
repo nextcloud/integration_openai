@@ -1714,9 +1714,14 @@ class OpenAiAPIService {
 			'images' => [],
 		];
 
+		$hitTokenLimit = false;
 		foreach ($response['choices'] as $choice) {
 			if (!is_array($choice)) {
 				continue;
+			}
+
+			if (($choice['finish_reason'] ?? null) === 'length') {
+				$hitTokenLimit = true;
 			}
 
 			if (
@@ -1763,6 +1768,24 @@ class OpenAiAPIService {
 					$completions['images'][] = $image;
 				}
 			}
+		}
+
+		// Reasoning models can spend the whole completion budget on thinking and
+		// return finish_reason=length with no answer at all; without a dedicated
+		// error every provider reports a generic "No result" failure.
+		if (
+			$hitTokenLimit
+			&& array_filter($completions['messages'], static fn (string $message) => $message !== '') === []
+			&& $completions['tool_calls'] === []
+			&& $completions['audio_messages'] === []
+			&& $completions['images'] === []
+		) {
+			throw new UserFacingProcessingException(
+				$this->l10n->t('The model produced no answer because it reached the maximum number of tokens.'),
+				0,
+				null,
+				$this->l10n->t('The model used the whole token limit before answering. Increase the "Max tokens" setting or reduce reasoning effort.'),
+			);
 		}
 
 		return $completions;
