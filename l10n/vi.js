@@ -21,6 +21,7 @@ OC.L10N.register(
     "Delete" : "Xóa",
     "Authentication" : "Xác thực",
     "Authentication method" : "Phương thức xác thực",
-    "Images" : "Hình ảnh"
+    "Images" : "Hình ảnh",
+    "Question" : "Câu hỏi"
 },
 "nplurals=1; plural=0;");

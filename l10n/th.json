@@ -16,6 +16,7 @@
     "Request timeout (seconds)" : "หมดเวลาคำขอ (วินาที)",
     "Authentication" : "การตรวจสอบสิทธิ์",
     "Authentication method" : "วิธีการตรวจสอบความถูกต้อง",
-    "Images" : "รูปภาพ"
+    "Images" : "รูปภาพ",
+    "Question" : "คำถาม"
 },"pluralForm" :"nplurals=1; plural=0;"
 }
