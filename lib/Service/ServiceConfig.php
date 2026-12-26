@@ -28,6 +28,15 @@ class ServiceConfig implements JsonSerializable {
 	 */
 
 	/**
+	 * Speech input limit in bytes applied to OpenAI-backed services whose
+	 * admin did not configure one, matching OpenAI's documented 4096
+	 * characters — one character is at least one byte, so a byte budget can
+	 * never exceed a character limit. A limit of 0 disables chunking.
+	 * (https://platform.openai.com/docs/api-reference/audio/createSpeech#audio-createspeech-input)
+	 */
+	public const DEFAULT_SPEECH_INPUT_LIMIT = 4096;
+
+	/**
 	 * The modalities the admin can select models for. Each selected model of a
 	 * modality is exposed as one task processing provider per task type of
 	 * that modality.
@@ -76,6 +85,7 @@ class ServiceConfig implements JsonSerializable {
 		'image_models' => 'array',
 		'stt_models' => 'array',
 		'tts_models' => 'array',
+		'tts_input_limit' => 'integer',
 		'quotas' => 'array',
 	];
 
@@ -137,6 +147,7 @@ class ServiceConfig implements JsonSerializable {
 		private array $imageModels = [],
 		private array $sttModels = [],
 		private array $ttsModels = [],
+		private ?int $ttsInputLimit = null,
 		private array $quotas = Application::DEFAULT_QUOTAS,
 	) {
 	}
@@ -221,6 +232,8 @@ class ServiceConfig implements JsonSerializable {
 				case 'stt_models': $new->sttModels = self::normalizeModels($value);
 					break;
 				case 'tts_models': $new->ttsModels = self::normalizeModels($value);
+					break;
+				case 'tts_input_limit': $new->ttsInputLimit = $value === null ? null : max(0, (int)$value);
 					break;
 				case 'quotas': $new->quotas = self::normalizeQuotas($value, $new->quotas);
 					break;
@@ -477,6 +490,18 @@ class ServiceConfig implements JsonSerializable {
 		return $this->defaultTtsVoice;
 	}
 
+	/**
+	 * Speech input limit in bytes, or null when the service accepts inputs of
+	 * any length. An unset limit defaults to OpenAI's documented maximum on
+	 * the OpenAI API and to no limit anywhere else: only OpenAI's speech
+	 * endpoint is known to return the MP3 parts that chunked synthesis can
+	 * concatenate, so splitting is opt-in on other services.
+	 */
+	public function getTtsInputLimit(): ?int {
+		$limit = $this->ttsInputLimit ?? ($this->isUsingOpenAi() ? self::DEFAULT_SPEECH_INPUT_LIMIT : 0);
+		return $limit > 0 ? $limit : null;
+	}
+
 	public function getDefaultImageSize(): string {
 		return $this->defaultImageSize;
 	}
@@ -586,6 +611,7 @@ class ServiceConfig implements JsonSerializable {
 			'image_models' => $this->imageModels,
 			'stt_models' => $this->sttModels,
 			'tts_models' => $this->ttsModels,
+			'tts_input_limit' => $this->ttsInputLimit,
 			'quotas' => $this->quotas,
 		];
 	}

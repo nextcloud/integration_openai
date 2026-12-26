@@ -80,6 +80,10 @@ class OpenAiProviderTest extends TestCase {
 	 */
 	private $rootFolder;
 	private QuotaUsageMapper $quotaUsageMapper;
+	/**
+	 * @var MockObject|\OCP\Notification\IManager
+	 */
+	private $notificationManager;
 
 	public static function setUpBeforeClass(): void {
 		parent::setUpBeforeClass();
@@ -146,7 +150,7 @@ class OpenAiProviderTest extends TestCase {
 				$this->createMock(\OCP\TaskProcessing\IManager::class),
 				$this->createMock(\Psr\Log\LoggerInterface::class),
 			),
-			$this->createMock(\OCP\Notification\IManager::class),
+			$this->notificationManager = $this->createMock(\OCP\Notification\IManager::class),
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
 			$audioTranscodingService,
@@ -179,6 +183,9 @@ class OpenAiProviderTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		// quota usage accumulates across tests of this class: a test that
+		// fails before its own cleanup would otherwise poison the next run
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 		$this->servicesService->setUserCredentials(self::TEST_USER1, $this->service->getId(), [
 			'api_key' => '',
 			'basic_user' => '',
@@ -1120,6 +1127,7 @@ class OpenAiProviderTest extends TestCase {
 			$l10n = $this->createMock(\OCP\IL10N::class),
 			$this->createMock(\Psr\Log\LoggerInterface::class),
 			\OCP\Server::get(WatermarkingService::class),
+			new ChunkService(),
 			$this->service,
 			self::TTS_MODEL,
 		);
@@ -1161,6 +1169,667 @@ class OpenAiProviderTest extends TestCase {
 		$this->assertEquals(72, $usage);
 		// Clear quota usage
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderChunksLongInput(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$watermarkSentence = 'This was generated using Artificial Intelligence.';
+		$l10n->method('t')->willReturn($watermarkSentence);
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		$requests = [];
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests, &$callIndex) {
+			$requests[] = $options;
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$iResponse->method('getBody')->willReturn("\xFF\xFB" . 'audio-bytes-' . $callIndex);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+		$this->assertCount(2, $requests, 'The long input must be synthesized in several requests');
+
+		$chunkInputs = array_map(
+			static fn (array $options) => json_decode($options['body'], true)['input'],
+			$requests,
+		);
+		foreach ($chunkInputs as $chunkInput) {
+			$this->assertLessThanOrEqual(4096, strlen($chunkInput), 'Every chunk fits within the input limit');
+		}
+
+		// the split is lossless and the watermark sentence is appended once, at the very end
+		$fullInput = $inputText . "\n\n" . $watermarkSentence;
+		$this->assertSame($fullInput, implode('', $chunkInputs));
+
+		// chunks are cut at sentence boundaries so the concatenated audio pauses stay natural
+		$this->assertStringEndsWith('.', $chunkInputs[0]);
+
+		// the audio parts are concatenated in request order
+		$this->assertSame("\xFF\xFB" . 'audio-bytes-0' . "\xFF\xFB" . 'audio-bytes-1', $result['speech']->getData());
+
+		// quota usage covers the whole input exactly once
+		$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH);
+		$this->assertEquals(strlen($fullInput), $usage);
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderHonorsTheConfiguredInputLimit(): void {
+		$service = $this->servicesService->addService(['tts_input_limit' => 150]);
+		$this->servicesService->setUserCredentials(self::TEST_USER1, $service->getId(), [
+			'api_key' => 'This is a PHPUnit test API key',
+		]);
+		try {
+			$watermarkingService = $this->createMock(WatermarkingService::class);
+			$watermarkingService->method('markAudio')->willReturnArgument(0);
+			$TTSProvider = new TextToSpeechProvider(
+				$this->openAiApiService,
+				$l10n = $this->createMock(\OCP\IL10N::class),
+				$this->createMock(\Psr\Log\LoggerInterface::class),
+				$watermarkingService,
+				new ChunkService(),
+				$service,
+				self::TTS_MODEL,
+			);
+			$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+			// ~440 bytes of sentence-structured input under a 150-byte limit
+			$inputText = str_repeat('A test sentence. ', 26);
+
+			$requests = [];
+			$callIndex = 0;
+			$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests, &$callIndex) {
+				$requests[] = $options;
+				$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+				$iResponse->method('getBody')->willReturn("\xFF\xFB" . 'audio-' . $callIndex);
+				$iResponse->method('getStatusCode')->willReturn(200);
+				$callIndex++;
+				return $iResponse;
+			});
+
+			$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+			$this->assertGreaterThan(1, count($requests), 'A configured limit splits the input');
+			$chunkInputs = array_map(
+				static fn (array $options) => json_decode($options['body'], true)['input'],
+				$requests,
+			);
+			foreach ($chunkInputs as $chunkInput) {
+				$this->assertLessThanOrEqual(150, strlen($chunkInput), 'Every chunk fits within the configured limit');
+			}
+			$this->assertSame($inputText . "\n\n" . 'This was generated using Artificial Intelligence.', implode('', $chunkInputs));
+		} finally {
+			$this->servicesService->deleteService($service->getId());
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+		}
+	}
+
+	public function testTextToSpeechProviderWithoutInputLimitSendsOneRequest(): void {
+		$service = $this->servicesService->addService(['tts_input_limit' => 0]);
+		$this->servicesService->setUserCredentials(self::TEST_USER1, $service->getId(), [
+			'api_key' => 'This is a PHPUnit test API key',
+		]);
+		try {
+			$watermarkingService = $this->createMock(WatermarkingService::class);
+			$watermarkingService->method('markAudio')->willReturnArgument(0);
+			$TTSProvider = new TextToSpeechProvider(
+				$this->openAiApiService,
+				$l10n = $this->createMock(\OCP\IL10N::class),
+				$this->createMock(\Psr\Log\LoggerInterface::class),
+				$watermarkingService,
+				new ChunkService(),
+				$service,
+				self::TTS_MODEL,
+			);
+			$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+			// longer than OpenAI's 4096, but this service declares no limit
+			$inputText = str_repeat('A test sentence. ', 300);
+
+			$requests = [];
+			$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests) {
+				$requests[] = $options;
+				$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+				$iResponse->method('getBody')->willReturn('audio-bytes');
+				$iResponse->method('getStatusCode')->willReturn(200);
+				return $iResponse;
+			});
+
+			$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+			$this->assertCount(1, $requests, 'A service without a limit gets the whole input in one request');
+			$this->assertSame(
+				$inputText . "\n\n" . 'This was generated using Artificial Intelligence.',
+				json_decode($requests[0]['body'], true)['input'],
+			);
+			$this->assertSame('audio-bytes', $result['speech']->getData());
+		} finally {
+			$this->servicesService->deleteService($service->getId());
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+		}
+	}
+
+	public function testTextToSpeechProviderStripsTagsAtChunkJoins(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$watermarkSentence = 'This was generated using Artificial Intelligence.';
+		$l10n->method('t')->willReturn($watermarkSentence);
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		// a leading ID3v2 tag with a 20-byte payload, as encoders typically write
+		$makeId3v2 = static fn (): string => "ID3\x04\x00\x00\x00\x00\x00\x14" . str_repeat('T', 20);
+		// a trailing 128-byte ID3v1 tag
+		$makeId3v1 = static fn (): string => 'TAG' . str_repeat(' ', 125);
+
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $makeId3v2, $makeId3v1) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$iResponse->method('getBody')->willReturn($makeId3v2() . 'audio-bytes-' . $callIndex . $makeId3v1());
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+		// the first part keeps its leading tag, every later tag is stripped so
+		// no metadata ends up in the middle of the concatenated stream
+		$expected = $makeId3v2() . 'audio-bytes-0' . 'audio-bytes-1' . $makeId3v1();
+		$this->assertSame($expected, $result['speech']->getData());
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderPreventsPartialQuotaConsumption(): void {
+		// a service whose speech quota cannot fit the whole input
+		$limitedService = $this->servicesService->addService([
+			'url' => self::OPENAI_API_BASE,
+			'api_key' => '123456',
+			'name' => 'limited-quota-service',
+			'tts_models' => [self::TTS_MODEL],
+			'quotas' => [Application::QUOTA_TYPE_SPEECH => 4000],
+		]);
+
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$limitedService,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturnArgument(0);
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input, over the quota
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		$this->iClient->expects($this->never())->method('post');
+		// the user still has quota left, so no exhaustion notification may go out
+		$this->notificationManager->expects($this->never())->method('createNotification');
+
+		try {
+			try {
+				$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+				$this->fail('A synthesis that cannot fit in the quota must not start');
+			} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+				$this->assertStringContainsString('quota', (string)$e->getUserFacingMessage());
+			}
+
+			// no chunk was synthesized, so nothing was consumed
+			$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH);
+			$this->assertEquals(0, $usage);
+		} finally {
+			$this->servicesService->deleteService($limitedService->getId());
+		}
+	}
+
+	public function testTextToSpeechProviderPreflightsQuotaWithoutInputLimit(): void {
+		// a service without an input limit still cannot overrun the speech quota
+		$limitedService = $this->servicesService->addService([
+			'url' => self::OPENAI_API_BASE,
+			'api_key' => '123456',
+			'name' => 'unlimited-quota-service',
+			'tts_models' => [self::TTS_MODEL],
+			'tts_input_limit' => 0,
+			'quotas' => [Application::QUOTA_TYPE_SPEECH => 4000],
+		]);
+
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$this->createMock(WatermarkingService::class),
+			new ChunkService(),
+			$limitedService,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturnArgument(0);
+
+		// 4750 bytes sent in a single request, over the 4000-character quota
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		$this->iClient->expects($this->never())->method('post');
+		$this->notificationManager->expects($this->never())->method('createNotification');
+
+		try {
+			try {
+				$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+				$this->fail('A synthesis that cannot fit in the quota must not start');
+			} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+				$this->assertStringContainsString('quota', (string)$e->getUserFacingMessage());
+			}
+
+			$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH);
+			$this->assertEquals(0, $usage);
+		} finally {
+			$this->servicesService->deleteService($limitedService->getId());
+		}
+	}
+
+	public function testTextToSpeechProviderNotifiesWhenQuotaExhausted(): void {
+		// a service whose speech quota the user has already fully consumed
+		$limitedService = $this->servicesService->addService([
+			'url' => self::OPENAI_API_BASE,
+			'api_key' => '123456',
+			'name' => 'exhausted-quota-service',
+			'tts_models' => [self::TTS_MODEL],
+			'quotas' => [Application::QUOTA_TYPE_SPEECH => 4000],
+		]);
+		$this->quotaUsageMapper->createQuotaUsage(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH, 4000, -1, (string)$limitedService->getId());
+
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$this->createMock(WatermarkingService::class),
+			new ChunkService(),
+			$limitedService,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturnArgument(0);
+
+		$this->iClient->expects($this->never())->method('post');
+		// the exhaustion must surface as a notification even for the shortest
+		// input: silencing it would leave the user without any feedback
+		$this->notificationManager->expects($this->once())->method('createNotification');
+
+		try {
+			try {
+				$TTSProvider->process(self::TEST_USER1, ['input' => 'Hi.'], fn () => true);
+				$this->fail('An exhausted quota must reject the synthesis');
+			} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+				// nothing is left, so the message must say the quota is exceeded
+				// rather than blame the input length
+				$this->assertSame('Speech generation quota exceeded', (string)$e->getUserFacingMessage());
+			}
+		} finally {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+			$this->servicesService->deleteService($limitedService->getId());
+		}
+	}
+
+	public function testTextToSpeechProviderDoesNotSendWhitespaceOnlyChunks(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$watermarkSentence = 'This was generated using Artificial Intelligence.';
+		$l10n->method('t')->willReturn($watermarkSentence);
+
+		// a leading newline with no other boundary in the first window makes the
+		// splitter emit a whitespace-only first chunk
+		$inputText = "\n" . str_repeat('a', 4500);
+
+		$requests = [];
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests, &$callIndex) {
+			$requests[] = $options;
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$iResponse->method('getBody')->willReturn("\xFF\xFB" . 'audio-bytes-' . $callIndex);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+		$this->assertCount(2, $requests, 'The whitespace-only chunk must not be synthesized');
+
+		$chunkInputs = array_map(
+			static fn (array $options) => json_decode($options['body'], true)['input'],
+			$requests,
+		);
+		foreach ($chunkInputs as $chunkInput) {
+			$this->assertNotSame('', trim($chunkInput), 'A whitespace-only input must never reach the speech endpoint');
+			$this->assertLessThanOrEqual(4096, strlen($chunkInput), 'Every chunk fits within the input limit');
+		}
+
+		// everything but the dropped whitespace is synthesized, in order
+		$this->assertSame(str_repeat('a', 4500) . "\n\n" . $watermarkSentence, implode('', $chunkInputs));
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderRejectsEmptySpeechPart(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		// a 2xx response with an empty body is not speech
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn('');
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$this->iClient->method('post')->willReturn($iResponse);
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => 'This is a test prompt'], fn () => true);
+			$this->fail('An empty speech part must not be accepted');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('no speech returned', $e->getMessage());
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderRejectsTagOnlySpeechPart(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$watermarkSentence = 'This was generated using Artificial Intelligence.';
+		$l10n->method('t')->willReturn($watermarkSentence);
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		// the second part is only a leading ID3v2 tag: nothing is left once the
+		// tag is stripped at the join
+		$makeId3v2 = static fn (): string => "ID3\x04\x00\x00\x00\x00\x00\x14" . str_repeat('T', 20);
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $makeId3v2) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$body = $callIndex === 0 ? "\xFF\xFB" . 'audio-bytes-0' : $makeId3v2();
+			$iResponse->method('getBody')->willReturn($body);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+			$this->fail('A speech part that is empty once its tags are stripped must not be accepted');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('no speech returned', $e->getMessage());
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderRejectsTagOnlyFirstSpeechPart(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		// the first part keeps its ID3v2 tag, so the tag signature alone passes
+		// format detection: a tag-only first response must still be rejected
+		$makeId3v2 = static fn (): string => "ID3\x04\x00\x00\x00\x00\x00\x14" . str_repeat('T', 20);
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $makeId3v2) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$body = $callIndex === 0 ? $makeId3v2() : "\xFF\xFB" . 'audio-bytes-1';
+			$iResponse->method('getBody')->willReturn($body);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+			$this->fail('A speech part that is only a tag must not be accepted, whatever its position');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('no speech returned', $e->getMessage());
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderDropsTheFirstPartXingHeader(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		$makeId3v2 = static fn (): string => "ID3\x04\x00\x00\x00\x00\x00\x14" . str_repeat('T', 20);
+		// MPEG-1 Layer III at 128 kbps/44100 Hz: a 417-byte frame whose Xing
+		// marker indexes only this part's frames. Its offset from the frame
+		// start follows the channel mode in the fourth header byte: 36 for
+		// stereo, 21 for mono.
+		$xingFrames = [
+			'stereo' => "\xFF\xFB\x90\x00" . str_repeat("\x00", 32) . 'Xing' . str_repeat("\x00", 417 - 40),
+			'mono' => "\xFF\xFB\x90\xC0" . str_repeat("\x00", 17) . 'Xing' . str_repeat("\x00", 417 - 25),
+		];
+		$firstPart = '';
+		$secondPart = $makeId3v2() . "\xFF\xFB" . 'audio-bytes-1';
+
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, &$firstPart, $secondPart) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$iResponse->method('getBody')->willReturn($callIndex === 0 ? $firstPart : $secondPart);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		foreach ($xingFrames as $channelMode => $xingFrame) {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+			$firstPart = $makeId3v2() . $xingFrame . "\xFF\xFB" . 'audio-bytes-0';
+			$callIndex = 0;
+
+			$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+			// the first part's tag stays as the file metadata but its stale
+			// frame index does not survive the join
+			$this->assertSame(
+				$makeId3v2() . "\xFF\xFB" . 'audio-bytes-0' . "\xFF\xFB" . 'audio-bytes-1',
+				$result['speech']->getData(),
+				"The $channelMode part's Xing frame must be dropped",
+			);
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderRejectsACharacterWiderThanTheInputLimit(): void {
+		// A byte limit below one character's width can never be met: the
+		// provider rejects the input rather than sending an oversized request
+		$service = $this->service->with(['tts_input_limit' => 1]);
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		$this->iClient->expects($this->never())->method('post');
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => 'én én én én én'], fn () => true);
+			$this->fail('A character wider than the speech input limit must be rejected');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('wider', $e->getMessage());
+		}
+	}
+
+	public function testTextToSpeechProviderRejectsNonMp3Parts(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		// WAV audio: valid speech output, but parts cannot be concatenated
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn('RIFF' . "\x24\x08\x00\x00" . 'WAVEfmt ' . str_repeat("\x00", 64));
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$this->iClient->method('post')->willReturn($iResponse);
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+			$this->fail('Non-MP3 speech parts must not be concatenated');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('MP3', $e->getMessage());
+		}
+
+		// the rejected part was checked before its characters reached the quota
+		$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH);
+		$this->assertEquals(0, $usage);
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderDoesNotChunkForNonOpenAiServices(): void {
+		// the OpenAI input limit is a default of the OpenAI API only: a service
+		// that never configured one gets its input in a single request
+		$service = $this->servicesService->addService([
+			'url' => 'https://speech-generator.ai/v1',
+			'api_key' => '123456',
+			'name' => 'custom-tts-service',
+			'tts_models' => [self::TTS_MODEL],
+		]);
+		try {
+			$watermarkingService = $this->createMock(WatermarkingService::class);
+			$watermarkingService->method('markAudio')->willReturnArgument(0);
+			$TTSProvider = new TextToSpeechProvider(
+				$this->openAiApiService,
+				$l10n = $this->createMock(\OCP\IL10N::class),
+				$this->createMock(\Psr\Log\LoggerInterface::class),
+				$watermarkingService,
+				new ChunkService(),
+				$service,
+				self::TTS_MODEL,
+			);
+			$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+			// 4750 bytes of sentence-structured input, over OpenAI's 4096
+			$inputText = str_repeat('This is a test sentence. ', 190);
+
+			$requests = [];
+			$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests) {
+				$requests[] = $options;
+				$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+				$iResponse->method('getBody')->willReturn('audio-bytes');
+				$iResponse->method('getStatusCode')->willReturn(200);
+				return $iResponse;
+			});
+
+			$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+			$this->assertCount(1, $requests, 'A non-OpenAI service without a configured limit is not chunked');
+			$this->assertSame('audio-bytes', $result['speech']->getData());
+		} finally {
+			$this->servicesService->deleteService($service->getId());
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+		}
 	}
 
 	public function testSpeechSpeedIsSentToOpenAi(): void {

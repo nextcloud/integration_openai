@@ -419,7 +419,7 @@ class ServicesService {
 				throw new Exception('Invalid service property: ' . $key);
 			}
 			$expected = ServiceConfig::PROPERTY_TYPES[$key];
-			if (in_array($key, ['use_max_completion_tokens_param', 'image_request_auth'], true) && $value === null) {
+			if (in_array($key, ['use_max_completion_tokens_param', 'image_request_auth', 'tts_input_limit'], true) && $value === null) {
 				// null means "decide based on the service URL"
 				continue;
 			}

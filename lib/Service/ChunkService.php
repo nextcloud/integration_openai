@@ -39,12 +39,26 @@ class ChunkService {
 			return [$prompt];
 		}
 
-		// Split chunk after chunk, so that every part of the input ends up in a
-		// chunk whatever characters the text ends with. Each chunk takes as much
-		// as possible up to the maximum size, cutting at the best available
-		// boundary: paragraph, then sentence, then word, or nowhere.
-		// Byte offsets: mb_substr/mb_strcut would rescan the string linearly
-		// on every call, and every cut here lands on a character boundary.
+		return $this->splitText($prompt, $maxChars);
+	}
+
+	/**
+	 * Split chunk after chunk, so that every part of the input ends up in a
+	 * chunk whatever characters the text ends with. Each chunk takes as much
+	 * as possible up to the maximum size, cutting at the best available
+	 * boundary: paragraph, then sentence, then word, or nowhere.
+	 * Byte offsets: mb_substr/mb_strcut would rescan the string linearly
+	 * on every call, and every cut here lands on a character boundary.
+	 *
+	 * @param string $prompt the text to split
+	 * @param int $maxChars the maximum number of bytes per chunk
+	 * @return string[]
+	 */
+	public function splitText(string $prompt, int $maxChars): array {
+		if ($maxChars < 1) {
+			throw new \InvalidArgumentException('Max chars must be positive');
+		}
+
 		$chunks = [];
 		$byteLength = strlen($prompt);
 		$position = 0;
@@ -56,7 +70,8 @@ class ChunkService {
 		if ($position < $byteLength) {
 			$chunks[] = substr($prompt, $position);
 		}
-		return $chunks;
+		// an input shorter than one chunk, including an empty one, is a single chunk
+		return $chunks === [] ? [$prompt] : $chunks;
 	}
 
 	/**

@@ -185,10 +185,11 @@ class OpenAiAPIService {
 	 * @param string|null $userId
 	 * @param int $type
 	 * @param ServiceConfig $service the service the request would be made to
+	 * @param int $additionalUnits units a planned operation would consume on top of the recorded usage
 	 * @return bool
 	 * @throws Exception
 	 */
-	public function isQuotaExceeded(?string $userId, int $type, ServiceConfig $service): bool {
+	public function isQuotaExceeded(?string $userId, int $type, ServiceConfig $service, int $additionalUnits = 0): bool {
 		if ($userId === null) {
 			$this->logger->warning('Cannot check quota for anonymous user', ['app' => Application::APP_ID]);
 			return false;
@@ -222,7 +223,10 @@ class OpenAiAPIService {
 			throw new Exception('Could not retrieve quota usage.', Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 		if ($quotaUsage < $quota) {
-			return false;
+			// the recorded usage did not exhaust the quota, but the planned
+			// operation may not fit in the remaining allowance: reject it without
+			// the exhaustion notification
+			return $quotaUsage + $additionalUnits > $quota;
 		}
 		$cache = $this->cacheFactory->createLocal(Application::APP_ID);
 		if ($cache->get('quota_exceeded_' . $userId . '_' . $type . '_' . $service->getId()) === null) {
@@ -1337,6 +1341,9 @@ class OpenAiAPIService {
 	 * @param string $model
 	 * @param string $voice
 	 * @param float $speed
+	 * @param callable|null $audioValidator receives the synthesized audio (or
+	 *                                      null when the response carries none) and rejects it by throwing,
+	 *                                      before the request's characters reach the speech quota
 	 * @return array
 	 * @throws Exception
 	 */
@@ -1347,6 +1354,7 @@ class OpenAiAPIService {
 		string $model,
 		string $voice,
 		float $speed = 1,
+		?callable $audioValidator = null,
 	): array {
 		if ($this->isQuotaExceeded($userId, Application::QUOTA_TYPE_SPEECH, $service)) {
 			throw new Exception($this->l10n->t('Speech generation quota exceeded'), Http::STATUS_TOO_MANY_REQUESTS);
@@ -1367,19 +1375,28 @@ class OpenAiAPIService {
 
 		$apiResponse = $this->request($userId, $service, 'audio/speech', $params, 'POST');
 
-		try {
-			$charCount = mb_strlen($prompt);
-			$this->createQuotaUsage($userId ?? '', Application::QUOTA_TYPE_SPEECH, $charCount, $service);
-		} catch (DBException $e) {
-			$this->logger->warning('Could not create quota usage for user: ' . $userId . ' and quota type: ' . Application::QUOTA_TYPE_SPEECH . '. Error: ' . $e->getMessage());
-		}
-
 		if (isset($apiResponse['audio_data']) && is_string($apiResponse['audio_data'])) {
 			$decodedAudio = base64_decode($apiResponse['audio_data'], true);
 			if ($decodedAudio !== false && $decodedAudio !== '') {
-				return ['body' => $decodedAudio, 'content-type' => 'audio/mpeg'];
+				$apiResponse = ['body' => $decodedAudio, 'content-type' => 'audio/mpeg'];
 			}
 		}
+
+		// The validator rejects audio the caller cannot use before the speech
+		// quota records this request's characters, so a rejected response is
+		// not charged. A response without audio delivers nothing either.
+		if ($audioValidator !== null) {
+			$audioValidator(is_string($apiResponse['body'] ?? null) ? $apiResponse['body'] : null);
+		}
+		if (isset($apiResponse['body'])) {
+			try {
+				$charCount = mb_strlen($prompt);
+				$this->createQuotaUsage($userId ?? '', Application::QUOTA_TYPE_SPEECH, $charCount, $service);
+			} catch (DBException $e) {
+				$this->logger->warning('Could not create quota usage for user: ' . $userId . ' and quota type: ' . Application::QUOTA_TYPE_SPEECH . '. Error: ' . $e->getMessage());
+			}
+		}
+
 		return $apiResponse;
 	}
 
