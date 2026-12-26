@@ -228,11 +228,6 @@ class OpenAiAPIService {
 			// the exhaustion notification
 			return $quotaUsage + $additionalUnits > $quota;
 		}
-		if ($additionalUnits > 0) {
-			// a planned check that finds no allowance left is a probe, not an
-			// exhaustion event: the caller rejects with its own message
-			return true;
-		}
 		$cache = $this->cacheFactory->createLocal(Application::APP_ID);
 		if ($cache->get('quota_exceeded_' . $userId . '_' . $type . '_' . $service->getId()) === null) {
 			$notification = $this->notificationManager->createNotification();

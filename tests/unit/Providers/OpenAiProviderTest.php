@@ -1459,6 +1459,49 @@ class OpenAiProviderTest extends TestCase {
 		}
 	}
 
+	public function testTextToSpeechProviderNotifiesWhenQuotaExhausted(): void {
+		// a service whose speech quota the user has already fully consumed
+		$limitedService = $this->servicesService->addService([
+			'url' => self::OPENAI_API_BASE,
+			'api_key' => '123456',
+			'name' => 'exhausted-quota-service',
+			'tts_models' => [self::TTS_MODEL],
+			'quotas' => [Application::QUOTA_TYPE_SPEECH => 4000],
+		]);
+		$this->quotaUsageMapper->createQuotaUsage(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH, 4000, -1, (string)$limitedService->getId());
+
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$this->createMock(WatermarkingService::class),
+			new ChunkService(),
+			$limitedService,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturnArgument(0);
+
+		$this->iClient->expects($this->never())->method('post');
+		// the exhaustion must surface as a notification even for the shortest
+		// input: silencing it would leave the user without any feedback
+		$this->notificationManager->expects($this->once())->method('createNotification');
+
+		try {
+			try {
+				$TTSProvider->process(self::TEST_USER1, ['input' => 'Hi.'], fn () => true);
+				$this->fail('An exhausted quota must reject the synthesis');
+			} catch (\OCP\TaskProcessing\Exception\UserFacingProcessingException $e) {
+				// nothing is left, so the message must say the quota is exceeded
+				// rather than blame the input length
+				$this->assertSame('Speech generation quota exceeded', (string)$e->getUserFacingMessage());
+			}
+		} finally {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+			$this->servicesService->deleteService($limitedService->getId());
+		}
+	}
+
 	public function testTextToSpeechProviderDoesNotSendWhitespaceOnlyChunks(): void {
 		$watermarkingService = $this->createMock(WatermarkingService::class);
 		$watermarkingService->method('markAudio')->willReturnArgument(0);

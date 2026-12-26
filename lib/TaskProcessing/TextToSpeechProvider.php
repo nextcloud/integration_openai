@@ -243,6 +243,12 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 			// quota, so a run that cannot finish does not charge for the
 			// part that would have completed before hitting the limit.
 			$charsToSend = array_sum(array_map('mb_strlen', $chunks));
+			// probe exhaustion without the planned units first: a user with
+			// nothing left gets the exhaustion message rather than a length
+			// complaint that even the shortest input would trigger
+			if ($this->openAiAPIService->isQuotaExceeded($userId, Application::QUOTA_TYPE_SPEECH, $this->service)) {
+				throw new UserFacingProcessingException('Speech generation quota exceeded', userFacingMessage: $this->l->t('Speech generation quota exceeded'));
+			}
 			if ($this->openAiAPIService->isQuotaExceeded($userId, Application::QUOTA_TYPE_SPEECH, $this->service, $charsToSend)) {
 				throw new UserFacingProcessingException('Speech generation quota exceeded', userFacingMessage: $this->l->t('The input is too long for your remaining speech generation quota'));
 			}
