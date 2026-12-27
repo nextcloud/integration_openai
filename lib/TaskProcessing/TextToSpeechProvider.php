@@ -117,12 +117,21 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 		// the channel mode sits in the fourth header byte, and the marker's
 		// offset counts from the frame start, header included
 		$mono = (($fourth >> 6) & 0x03) === 0x03;
+		$sideInfo = $version === 3 ? ($mono ? 17 : 32) : ($mono ? 9 : 17);
 		// a clear protection bit means a 2-byte CRC-16 sits between the header
-		// and the side information (e.g. lame --protect)
-		$crc = ($second & 0x01) === 0 ? 2 : 0;
-		$xingOffset = 4 + $crc + ($version === 3 ? ($mono ? 17 : 32) : ($mono ? 9 : 17));
-		$marker = substr($audio, $xingOffset, 4);
-		if ($marker !== 'Xing' && $marker !== 'Info') {
+		// and the side information (e.g. lame --protect); LAME subtracts those
+		// bytes back when writing the tag (VbrTag.c), so CRC files place the
+		// marker at either the shifted or the unprotected offset
+		$offsets = ($second & 0x01) === 0 ? [4 + 2 + $sideInfo, 4 + $sideInfo] : [4 + $sideInfo];
+		$found = false;
+		foreach ($offsets as $xingOffset) {
+			$marker = substr($audio, $xingOffset, 4);
+			if ($marker === 'Xing' || $marker === 'Info') {
+				$found = true;
+				break;
+			}
+		}
+		if (!$found) {
 			return $audio;
 		}
 		$frameLength = intdiv(($version === 3 ? 144 : 72) * $bitrate, $sampleRate) + (($third >> 1) & 0x01);
@@ -265,14 +274,16 @@ class TextToSpeechProvider implements ISynchronousWatermarkingProvider {
 				// format detection, so the check discounts the tags whichever
 				// chunk produced them. Concatenating such a part would silently
 				// drop the chunk's audio.
-				if (self::stripTrailingId3v1Tag(self::stripLeadingId3v2Tag($part)) === '') {
+				if (self::stripTrailingId3v1Tag(self::stripLeadingXingFrame(self::stripLeadingId3v2Tag($part))) === '') {
 					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: no speech returned');
 				}
 				// Concatenation and tag stripping are only safe for MP3 parts.
 				// A service answering another format gets a clear error rather
-				// than a concatenated stream that no decoder can read.
-				if (count($chunks) > 1 && FileFormatDetector::getAudioExtension($part) !== 'mp3') {
+				// than a concatenated stream that no decoder can read. The
+				// check looks past the leading tag, which the detector reads
+				// as MP3 whatever audio actually follows.
+				if (count($chunks) > 1 && FileFormatDetector::getAudioExtension(self::stripLeadingId3v2Tag($part)) !== 'mp3') {
 					$this->logger->warning('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
 					throw new ProcessingException('OpenAI/LocalAI\'s text to speech generation failed: chunked synthesis requires MP3 audio parts');
 				}

@@ -1352,7 +1352,7 @@ class OpenAiProviderTest extends TestCase {
 		$callIndex = 0;
 		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $makeId3v2, $makeId3v1) {
 			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
-			$iResponse->method('getBody')->willReturn($makeId3v2() . 'audio-bytes-' . $callIndex . $makeId3v1());
+			$iResponse->method('getBody')->willReturn($makeId3v2() . "\xFF\xFB" . 'audio-bytes-' . $callIndex . $makeId3v1());
 			$iResponse->method('getStatusCode')->willReturn(200);
 			$callIndex++;
 			return $iResponse;
@@ -1362,7 +1362,7 @@ class OpenAiProviderTest extends TestCase {
 
 		// the first part keeps its leading tag, every later tag is stripped so
 		// no metadata ends up in the middle of the concatenated stream
-		$expected = $makeId3v2() . 'audio-bytes-0' . 'audio-bytes-1' . $makeId3v1();
+		$expected = $makeId3v2() . "\xFF\xFB" . 'audio-bytes-0' . "\xFF\xFB" . 'audio-bytes-1' . $makeId3v1();
 		$this->assertSame($expected, $result['speech']->getData());
 
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
@@ -1717,6 +1717,144 @@ class OpenAiProviderTest extends TestCase {
 				$makeId3v2() . "\xFF\xFB" . 'audio-bytes-0' . "\xFF\xFB" . 'audio-bytes-1',
 				$result['speech']->getData(),
 				"The $channelMode part's Xing frame must be dropped",
+			);
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderRejectsXingOnlySpeechPart(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		// the second part is only a Xing frame: it passes detection as MP3 yet
+		// nothing is left once the frame is stripped at the join, so the chunk
+		// would be charged while its speech silently goes missing
+		$xingOnlyPart = "\xFF\xFB\x90\x00" . str_repeat("\x00", 32) . 'Xing' . str_repeat("\x00", 417 - 40);
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $xingOnlyPart) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$body = $callIndex === 0 ? "\xFF\xFB" . 'audio-bytes-0' : $xingOnlyPart;
+			$iResponse->method('getBody')->willReturn($body);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+			$this->fail('A speech part that is only a Xing frame must not be accepted');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('no speech returned', $e->getMessage());
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderRejectsTaggedNonMp3Part(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		// 190 x 25 bytes = 4750 bytes of sentence-structured input
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		// an ID3 prefix reads as MP3 to the format detector whatever follows:
+		// the check must look past the tag, where this ADTS AAC stream stands
+		$makeId3v2 = static fn (): string => "ID3\x04\x00\x00\x00\x00\x00\x14" . str_repeat('T', 20);
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $makeId3v2) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$body = $callIndex === 0 ? "\xFF\xFB" . 'audio-bytes-0' : $makeId3v2() . "\xFF\xF1" . 'aac-bytes';
+			$iResponse->method('getBody')->willReturn($body);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		try {
+			$TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+			$this->fail('A tagged non-MP3 part must not be concatenated');
+		} catch (\OCP\TaskProcessing\Exception\ProcessingException $e) {
+			$this->assertStringContainsString('requires MP3 audio parts', $e->getMessage());
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testTextToSpeechProviderDropsCrcProtectedXingHeader(): void {
+		$watermarkingService = $this->createMock(WatermarkingService::class);
+		$watermarkingService->method('markAudio')->willReturnArgument(0);
+		$TTSProvider = new TextToSpeechProvider(
+			$this->openAiApiService,
+			$l10n = $this->createMock(\OCP\IL10N::class),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
+			$watermarkingService,
+			new ChunkService(),
+			$this->service,
+			self::TTS_MODEL,
+		);
+
+		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
+
+		$inputText = str_repeat('This is a test sentence. ', 190);
+
+		$makeId3v2 = static fn (): string => "ID3\x04\x00\x00\x00\x00\x00\x14" . str_repeat('T', 20);
+		// a clear protection bit (0xFA) inserts a 2-byte CRC after the header;
+		// encoders disagree on whether it shifts the marker — LAME keeps the
+		// unprotected offset — so both layouts must be recognized
+		$xingFrames = [
+			'crc stereo (shifted)' => "\xFF\xFA\x90\x00" . str_repeat("\x00", 34) . 'Xing' . str_repeat("\x00", 417 - 42),
+			'crc stereo (lame)' => "\xFF\xFA\x90\x00" . str_repeat("\x00", 32) . 'Xing' . str_repeat("\x00", 417 - 40),
+			'crc mono (lame)' => "\xFF\xFA\x90\xC0" . str_repeat("\x00", 17) . 'Xing' . str_repeat("\x00", 417 - 25),
+		];
+		$firstPart = '';
+		$secondPart = $makeId3v2() . "\xFF\xFB" . 'audio-bytes-1';
+
+		$callIndex = 0;
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, &$firstPart, $secondPart) {
+			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+			$iResponse->method('getBody')->willReturn($callIndex === 0 ? $firstPart : $secondPart);
+			$iResponse->method('getStatusCode')->willReturn(200);
+			$callIndex++;
+			return $iResponse;
+		});
+
+		foreach ($xingFrames as $layout => $xingFrame) {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+			$firstPart = $makeId3v2() . $xingFrame . "\xFF\xFB" . 'audio-bytes-0';
+			$callIndex = 0;
+
+			$result = $TTSProvider->process(self::TEST_USER1, ['input' => $inputText], fn () => true);
+
+			$this->assertSame(
+				$makeId3v2() . "\xFF\xFB" . 'audio-bytes-0' . "\xFF\xFB" . 'audio-bytes-1',
+				$result['speech']->getData(),
+				"The $layout part's Xing frame must be dropped",
 			);
 		}
 
