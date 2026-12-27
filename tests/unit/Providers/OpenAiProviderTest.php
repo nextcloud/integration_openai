@@ -1745,8 +1745,10 @@ class OpenAiProviderTest extends TestCase {
 		// nothing is left once the frame is stripped at the join, so the chunk
 		// would be charged while its speech silently goes missing
 		$xingOnlyPart = "\xFF\xFB\x90\x00" . str_repeat("\x00", 32) . 'Xing' . str_repeat("\x00", 417 - 40);
+		$requests = [];
 		$callIndex = 0;
-		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$callIndex, $xingOnlyPart) {
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use (&$requests, &$callIndex, $xingOnlyPart) {
+			$requests[] = $options;
 			$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
 			$body = $callIndex === 0 ? "\xFF\xFB" . 'audio-bytes-0' : $xingOnlyPart;
 			$iResponse->method('getBody')->willReturn($body);
@@ -1762,6 +1764,13 @@ class OpenAiProviderTest extends TestCase {
 			$this->assertStringContainsString('no speech returned', $e->getMessage());
 		}
 
+		// the second request did go out — the rejection happened on its
+		// response — so only the first request's input counts against the
+		// speech quota
+		$this->assertCount(2, $requests);
+		$chargedInput = json_decode($requests[0]['body'], true)['input'];
+		$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_SPEECH);
+		$this->assertEquals(strlen($chargedInput), $usage);
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 	}
 
