@@ -1773,9 +1773,12 @@ class OpenAiAPIService {
 		// Reasoning models can spend the whole completion budget on thinking and
 		// return finish_reason=length with no answer at all; without a dedicated
 		// error every provider reports a generic "No result" failure.
+		// trim() strips ASCII whitespace only: an answer made only of Unicode
+		// spaces (a non-breaking space is a common model artifact) is no answer
+		// either, so emptiness is checked with the separator-aware class.
 		if (
 			$hitTokenLimit
-			&& array_filter($completions['messages'], static fn (string $message) => trim($message) !== '') === []
+			&& array_filter($completions['messages'], static fn (string $message) => preg_match('/^[\s\pZ]*$/u', $message) !== 1) === []
 			&& $completions['tool_calls'] === []
 			&& $completions['audio_messages'] === []
 			&& $completions['images'] === []
