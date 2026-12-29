@@ -1775,7 +1775,7 @@ class OpenAiAPIService {
 		// error every provider reports a generic "No result" failure.
 		if (
 			$hitTokenLimit
-			&& array_filter($completions['messages'], static fn (string $message) => $message !== '') === []
+			&& array_filter($completions['messages'], static fn (string $message) => trim($message) !== '') === []
 			&& $completions['tool_calls'] === []
 			&& $completions['audio_messages'] === []
 			&& $completions['images'] === []
@@ -1784,7 +1784,7 @@ class OpenAiAPIService {
 				$this->l10n->t('The model produced no answer because it reached the maximum number of tokens.'),
 				0,
 				null,
-				$this->l10n->t('The model used the whole token limit before answering. Increase the "Max tokens" setting or reduce reasoning effort.'),
+				$this->l10n->t('The model used the whole token limit before answering. Ask your administrator to increase "Max output tokens per request" or to reduce the reasoning effort.'),
 			);
 		}
 
