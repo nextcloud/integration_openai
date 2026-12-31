@@ -196,7 +196,7 @@ class ProviderFactory {
 		return [
 			new TextToSpeechProvider(
 				$this->openAiAPIService, $this->l, $this->logger,
-				$this->watermarkingService, $service, $model,
+				$this->watermarkingService, $this->chunkService, $service, $model,
 			),
 		];
 	}
