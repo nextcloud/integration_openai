@@ -23,6 +23,7 @@ use OCA\OpenAi\Service\QuotaRuleService;
 use OCA\OpenAi\Service\ServiceConfig;
 use OCA\OpenAi\Service\ServicesService;
 use OCA\OpenAi\Service\StreamingService;
+use OCA\OpenAi\Service\TaskUserL10n;
 use OCA\OpenAi\Service\TranslateService;
 use OCA\OpenAi\Service\WatermarkingService;
 use OCA\OpenAi\TaskProcessing\AudioToAudioTranslateProvider;
@@ -128,7 +129,8 @@ class OpenAiProviderTest extends TestCase {
 		$config->method('getSystemValueString')->willReturn('');
 		$audioTranscodingService = new \OCA\OpenAi\Service\AudioTranscodingService(
 			$binaryFinder, $config, \OCP\Server::get(\OCP\ITempManager::class),
-			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
+			$this->createMock(\Psr\Log\LoggerInterface::class),
 			$this->createMock(\OCP\IAppConfig::class),
 		);
 		$this->openAiApiService = new OpenAiAPIService(
@@ -141,10 +143,10 @@ class OpenAiProviderTest extends TestCase {
 			$this->streamingService,
 			$this->contentChunkParserService,
 			new OpenAiFileService(
-				$this->createMock(\OCP\IL10N::class),
 				$this->rootFolder,
 				$this->createMock(\OCP\TaskProcessing\IManager::class),
 				$this->createMock(\Psr\Log\LoggerInterface::class),
+				new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 			),
 			$this->createMock(\OCP\Notification\IManager::class),
 			\OCP\Server::get(QuotaRuleService::class),
@@ -152,6 +154,7 @@ class OpenAiProviderTest extends TestCase {
 			$audioTranscodingService,
 			$clientService,
 			true,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$this->translateService = new TranslateService(
@@ -210,6 +213,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->createMock(\OCP\IL10N::class),
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$prompt = 'This is a test prompt';
@@ -449,6 +453,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->createMock(\OCP\IL10N::class),
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$prompt = 'This is a test prompt';
@@ -511,6 +516,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->createMock(\OCP\IL10N::class),
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$prompt = 'This is a test prompt';
@@ -574,6 +580,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->chunkService,
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$textInput = 'This is a test prompt';
@@ -638,6 +645,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->chunkService,
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$prompt = 'This is a test prompt';
@@ -706,6 +714,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->chunkService,
 			$service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$prompt = 'This is a test prompt';
@@ -771,6 +780,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->chunkService,
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$prompt = 'This is a test prompt';
@@ -837,6 +847,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->translateService,
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$inputText = 'This is a test prompt';
@@ -918,6 +929,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->translateService,
 			$service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$inputText = 'This is a test prompt';
@@ -1011,6 +1023,7 @@ class OpenAiProviderTest extends TestCase {
 			self::STT_MODEL,
 			self::TEXT_MODEL,
 			self::TTS_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$inputSpeech = file_get_contents(__DIR__ . '/../../res/speech.mp3');
@@ -1122,6 +1135,7 @@ class OpenAiProviderTest extends TestCase {
 			\OCP\Server::get(WatermarkingService::class),
 			$this->service,
 			self::TTS_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$l10n->method('t')->willReturn('This was generated using Artificial Intelligence.');
@@ -1317,6 +1331,7 @@ class OpenAiProviderTest extends TestCase {
 			\OCP\Server::get(WatermarkingService::class),
 			$this->service,
 			self::IMAGE_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$inputText = 'This is a test prompt';
@@ -1375,6 +1390,7 @@ class OpenAiProviderTest extends TestCase {
 			\OCP\Server::get(WatermarkingService::class),
 			$this->service,
 			self::IMAGE_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$inputImage = file_get_contents(__DIR__ . '/../../res/trees.jpg');
@@ -1452,6 +1468,7 @@ class OpenAiProviderTest extends TestCase {
 			$this->chunkService,
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$inputText = 'Alpha part. Beta part.';
@@ -1654,6 +1671,7 @@ TEXT;
 			\OCP\Server::get(WatermarkingService::class),
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$prompt = 'What is in this image?';
@@ -1778,6 +1796,7 @@ TEXT;
 			\OCP\Server::get(WatermarkingService::class),
 			$this->service,
 			self::TEXT_MODEL,
+			new TaskUserL10n($this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\L10N\IFactory::class), $this->createMock(\OCP\IL10N::class)),
 		);
 
 		$prompt = 'What is in this image?';
