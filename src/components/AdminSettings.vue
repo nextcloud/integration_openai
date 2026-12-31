@@ -368,6 +368,10 @@ export default {
 					chat_endpoint_enabled: service.chat_endpoint_enabled,
 					use_max_completion_tokens_param: service.use_max_completion_tokens_param,
 					llm_extra_params: service.llm_extra_params,
+					image_extra_params: service.image_extra_params,
+					image_edit_extra_params: service.image_edit_extra_params,
+					stt_extra_params: service.stt_extra_params,
+					tts_extra_params: service.tts_extra_params,
 					max_tokens: parseInt(service.max_tokens) || 1,
 					chunk_size: parseInt(service.chunk_size) || 0,
 					system_prompt_summary: service.system_prompt_summary,
@@ -392,6 +396,18 @@ export default {
 					quotas: service.quotas,
 				}
 
+			// the payload above is normalized (trimmed, parsed) — the merge after
+			// the response compares each returned field against what the form held
+			// when this request was built, so the raw snapshot is the reference.
+			// It covers every field, not only the sent ones: a plain save does
+			// not send url/basic_user and a sensitive save sends nothing else —
+			// an edit to such a field during the request must win over the
+			// response the same way an edit to a sent field does
+			const sentValues = {}
+			for (const key of Object.keys(service)) {
+				sentValues[key] = service[key] ?? null
+			}
+
 			if (sensitive && !await this.confirmPasswordOrCancel()) {
 				return
 			}
@@ -401,8 +417,26 @@ export default {
 					? generateUrl('/apps/integration_openai/services/{id}/sensitive', { id: serviceId })
 					: generateUrl('/apps/integration_openai/services/{id}', { id: serviceId })
 				const response = await axios.put(url, { values })
-				// the backend normalizes some values, so follow what it stored
-				this.applyToService(serviceId, this.withoutSecrets(response.data))
+				// the backend normalizes some values, so follow what it stored —
+				// but a field edited again since this request started keeps its
+				// newer value instead of the older one this response carries.
+				// The object captured before the await is stale: applyToService
+				// splices in a fresh object on every edit, so the comparison has
+				// to read the current array entry, not the captured reference
+				const returned = this.withoutSecrets(response.data)
+				const current = this.services.find(s => s.id === serviceId)
+				// computed fields are always taken; every other returned field
+				// yields to a local edit made while the request was in flight
+				const computedKeys = ['id', 'display_name', 'is_using_openai', 'model_endpoint_url']
+				const merged = {}
+				for (const [key, value] of Object.entries(returned)) {
+					if (current === undefined
+						|| computedKeys.includes(key)
+						|| JSON.stringify(current[key] ?? null) === JSON.stringify(sentValues[key] ?? null)) {
+						merged[key] = value
+					}
+				}
+				this.applyToService(serviceId, merged)
 				showSuccess(t('integration_openai', 'OpenAI admin options saved'))
 			} catch (error) {
 				showError(

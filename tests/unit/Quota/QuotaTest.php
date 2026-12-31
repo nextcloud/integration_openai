@@ -56,6 +56,14 @@ class QuotaTest extends TestCase {
 	 * @var MockObject|ICacheFactory
 	 */
 	private $cacheFactory;
+	/**
+	 * @var MockObject|IClient
+	 */
+	private $iClient;
+	/**
+	 * @var array<int, array{name: string, contents: mixed}> multipart parts of the latest captured POST
+	 */
+	private array $capturedMultipart = [];
 	private QuotaUsageMapper $quotaUsageMapper;
 	private AudioTranscodingService&MockObject $audioTranscodingService;
 	private QuotaRuleService $quotaRuleService;
@@ -90,6 +98,10 @@ class QuotaTest extends TestCase {
 		$this->servicesService = \OCP\Server::get(ServicesService::class);
 		$this->service = $this->servicesService->addService(['name' => 'Quota test service']);
 
+		$clientService = $this->createMock(IClientService::class);
+		$this->iClient = $this->createMock(\OCP\Http\Client\IClient::class);
+		$clientService->method('newClient')->willReturn($this->iClient);
+
 		$this->openAiApiService = new OpenAiAPIService(
 			\OCP\Server::get(LoggerInterface::class),
 			$this->createMock(IL10N::class),
@@ -112,7 +124,7 @@ class QuotaTest extends TestCase {
 			\OCP\Server::get(QuotaRuleService::class),
 			$this->servicesService,
 			$this->audioTranscodingService,
-			\OCP\Server::get(IClientService::class),
+			$clientService,
 			true
 		);
 	}
@@ -280,6 +292,166 @@ class QuotaTest extends TestCase {
 
 		$ruleIds = array_column($this->quotaRuleService->getRules(), 'id');
 		$this->assertNotContains($rule['id'], $ruleIds);
+	}
+
+	/**
+	 * A single audio chunk for the mocked transcoding service.
+	 */
+	private function fakeAudioChunks(): \Generator {
+		$stream = fopen('php://memory', 'r+');
+		fwrite($stream, 'data');
+		rewind($stream);
+		yield ['stream' => $stream, 'size' => 4, 'extension' => 'mp3', 'offset' => 0.0];
+	}
+
+	/**
+	 * A JSON response whose body carries `text` and `duration` but no
+	 * `segments`, like a word-only `timestamp_granularities` request.
+	 */
+	private function jsonResponse(array $body): \OCP\Http\Client\IResponse&MockObject {
+		$response = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$response->method('getBody')->willReturn(json_encode($body));
+		$response->method('getStatusCode')->willReturn(200);
+		$response->method('getHeader')->with('Content-Type')->willReturn('application/json');
+		return $response;
+	}
+
+	private function captureMultipart(\OCP\Http\Client\IResponse $response): void {
+		$this->iClient->method('post')->willReturnCallback(function ($url, $options) use ($response) {
+			$this->capturedMultipart = $options['multipart'] ?? [];
+			return $response;
+		});
+	}
+
+	/**
+	 * @return string[] the `name` of every captured multipart part
+	 */
+	private function multipartPartNames(): array {
+		return array_column($this->capturedMultipart, 'name');
+	}
+
+	public function testTranscriptionQuotaUsesDurationWhenSegmentsAreMissing(): void {
+		// a word-only timestamp_granularities response carries `words` and
+		// `duration` but no `segments` — the quota must still be recorded
+		$this->service = $this->servicesService->updateService($this->service->getId(), [
+			'api_key' => 'test-key',
+			'stt_extra_params' => '{"timestamp_granularities":["word"]}',
+		]);
+
+		$file = $this->createMock(File::class);
+		$this->audioTranscodingService->method('prepareForTranscription')->willReturn($this->fakeAudioChunks());
+		$this->captureMultipart($this->jsonResponse([
+			'text' => 'Hello',
+			'words' => [['word' => 'Hello', 'start' => 0.0, 'end' => 0.4]],
+			'duration' => 12.6,
+		]));
+
+		$result = $this->openAiApiService->transcribeFile(self::TEST_USER1, $this->service, $file);
+
+		$this->assertSame('Hello', $result);
+		$this->assertSame(13, $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_TRANSCRIPTION));
+		$this->assertContains('timestamp_granularities[]', $this->multipartPartNames());
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testSubtitleRequestDropsTimestampGranularities(): void {
+		// OpenAI rejects timestamp_granularities unless the response format is
+		// verbose_json, so it must not be sent on subtitle (srt/vtt) requests
+		$this->service = $this->servicesService->updateService($this->service->getId(), [
+			'api_key' => 'test-key',
+			'stt_extra_params' => '{"timestamp_granularities":["word","segment"]}',
+		]);
+
+		$file = $this->createMock(File::class);
+		$this->audioTranscodingService->method('prepareForTranscription')->willReturn($this->fakeAudioChunks());
+
+		$response = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$response->method('getBody')->willReturn("1\n00:00:01,000 --> 00:00:04,000\nHello\n");
+		$response->method('getStatusCode')->willReturn(200);
+		$response->method('getHeader')->with('Content-Type')->willReturn('text/plain');
+		$this->captureMultipart($response);
+
+		$this->openAiApiService->transcribeFile(self::TEST_USER1, $this->service, $file, responseFormat: 'srt');
+
+		foreach ($this->multipartPartNames() as $name) {
+			$this->assertStringNotContainsString('timestamp_granularities', $name);
+		}
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testImageEditExtraParamsCannotShadowTheImageUpload(): void {
+		// "image" is reserved as "image[]" for the upload: a scalar extra of
+		// that name must not add a text field next to the file parts
+		$this->service = $this->servicesService->updateService($this->service->getId(), [
+			'api_key' => 'test-key',
+			'image_edit_extra_params' => '{"image":"https://example.com/ref.png","background":"transparent"}',
+		]);
+
+		$this->captureMultipart($this->jsonResponse(['data' => [['url' => 'https://example.com/out.png']]]));
+
+		$this->openAiApiService->requestImageEdit(
+			self::TEST_USER1,
+			$this->service,
+			'make it brighter',
+			[['content' => 'PNGDATA', 'mimeType' => 'image/png']],
+			Application::DEFAULT_IMAGE_MODEL_ID,
+		);
+
+		$names = $this->multipartPartNames();
+		$this->assertContains('image[]', $names);
+		$this->assertNotContains('image', $names);
+		$this->assertContains('background', $names);
+	}
+
+	public function testBracketedListNamesAreNotDoubled(): void {
+		// the API reference writes list fields as "name[]"; typing them that
+		// way must not produce "name[][]"
+		$this->service = $this->servicesService->updateService($this->service->getId(), [
+			'api_key' => 'test-key',
+			'stt_extra_params' => '{"timestamp_granularities[]":["word","segment"]}',
+		]);
+
+		$file = $this->createMock(File::class);
+		$this->audioTranscodingService->method('prepareForTranscription')->willReturn($this->fakeAudioChunks());
+		$this->captureMultipart($this->jsonResponse([
+			'text' => 'Hello',
+			'segments' => [['end' => 4.0]],
+		]));
+
+		$this->openAiApiService->transcribeFile(self::TEST_USER1, $this->service, $file);
+
+		$names = $this->multipartPartNames();
+		$this->assertContains('timestamp_granularities[]', $names);
+		$this->assertNotContains('timestamp_granularities[][]', $names);
+		$this->assertNotContains('timestamp_granularities', $names);
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testBracketedScalarNameKeepsItsSuffix(): void {
+		// a scalar value typed under a list-style name still goes out with the
+		// "[]" the admin declared — some APIs expect it even for one value
+		$this->service = $this->servicesService->updateService($this->service->getId(), [
+			'api_key' => 'test-key',
+			'stt_extra_params' => '{"timestamp_granularities[]":"word"}',
+		]);
+
+		$file = $this->createMock(File::class);
+		$this->audioTranscodingService->method('prepareForTranscription')->willReturn($this->fakeAudioChunks());
+		$this->captureMultipart($this->jsonResponse([
+			'text' => 'Hello',
+			'segments' => [['end' => 4.0]],
+		]));
+
+		$this->openAiApiService->transcribeFile(self::TEST_USER1, $this->service, $file);
+
+		$names = $this->multipartPartNames();
+		$this->assertContains('timestamp_granularities[]', $names);
+		$this->assertNotContains('timestamp_granularities', $names);
+
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 	}
 
 }

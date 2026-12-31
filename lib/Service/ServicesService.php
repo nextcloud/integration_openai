@@ -427,9 +427,24 @@ class ServicesService {
 				throw new Exception('Invalid type for ' . $key . '. Expected ' . $expected . ', got ' . gettype($value));
 			}
 		}
-		if (isset($values['llm_extra_params']) && $values['llm_extra_params'] !== '') {
-			if (!is_array(json_decode((string)$values['llm_extra_params'], true))) {
-				throw new Exception('llm_extra_params must be a JSON object');
+		foreach (['llm_extra_params', 'image_extra_params', 'image_edit_extra_params', 'stt_extra_params', 'tts_extra_params'] as $extraParamsKey) {
+			if (!isset($values[$extraParamsKey]) || $values[$extraParamsKey] === '') {
+				continue;
+			}
+			$decodedExtraParams = json_decode((string)$values[$extraParamsKey]);
+			// services upgraded from versions that wrote the parameters as a
+			// JSON list carry "[]": an empty list is the same as no parameters
+			if ($decodedExtraParams === []) {
+				continue;
+			}
+			if (!$decodedExtraParams instanceof \stdClass) {
+				throw new Exception($extraParamsKey . ' must be a JSON object');
+			}
+			$decodedExtraParams = get_object_vars($decodedExtraParams);
+			// 'audio' is stream_format's documented non-streamed value — only
+			// an actual streaming mode must be rejected
+			if ($extraParamsKey !== 'llm_extra_params' && (!empty($decodedExtraParams['stream']) || ($decodedExtraParams['stream_format'] ?? null) === 'sse')) {
+				throw new Exception($extraParamsKey . ' cannot enable streaming: this endpoint does not support streamed responses');
 			}
 		}
 		if (isset($values['url']) && $values['url'] !== '' && !filter_var($values['url'], FILTER_VALIDATE_URL)) {
