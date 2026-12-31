@@ -506,7 +506,7 @@ class OpenAiAPIService {
 			}
 		}
 
-		return $this->normalizeChatCompletionResponse($streamResult);
+		return $this->normalizeChatCompletionResponse($streamResult, $maxTokens !== null && $maxTokens < $service->getMaxTokens());
 	}
 
 	public function createChatCompletion(
@@ -538,7 +538,7 @@ class OpenAiAPIService {
 				$this->logger->warning('Could not create quota usage for user: ' . $userId . ' and quota type: ' . Application::QUOTA_TYPE_TEXT . '. Error: ' . $e->getMessage(), ['app' => Application::APP_ID]);
 			}
 		}
-		return $this->normalizeChatCompletionResponse($response);
+		return $this->normalizeChatCompletionResponse($response, $maxTokens !== null && $maxTokens < $service->getMaxTokens());
 	}
 
 	/**
@@ -1700,7 +1700,7 @@ class OpenAiAPIService {
 	 * @return array{messages: array<string>, reasoning_messages: array<string>, tool_calls: array<string>, audio_messages: list<array<string, mixed>>}
 	 * @throws Exception
 	 */
-	private function normalizeChatCompletionResponse(array $response): array {
+	private function normalizeChatCompletionResponse(array $response, bool $limitIsTaskInput = false): array {
 		if (!isset($response['choices']) || !is_array($response['choices'])) {
 			$this->logger->warning('Text generation error: ' . json_encode($response));
 			throw new Exception($this->l10n->t('Unknown text generation error'), Http::STATUS_INTERNAL_SERVER_ERROR);
@@ -1714,9 +1714,14 @@ class OpenAiAPIService {
 			'images' => [],
 		];
 
+		$hitTokenLimit = false;
 		foreach ($response['choices'] as $choice) {
 			if (!is_array($choice)) {
 				continue;
+			}
+
+			if (($choice['finish_reason'] ?? null) === 'length') {
+				$hitTokenLimit = true;
 			}
 
 			if (
@@ -1763,6 +1768,33 @@ class OpenAiAPIService {
 					$completions['images'][] = $image;
 				}
 			}
+		}
+
+		// Reasoning models can spend the whole completion budget on thinking and
+		// return finish_reason=length with no answer at all; without a dedicated
+		// error every provider reports a generic "No result" failure.
+		// trim() strips ASCII whitespace only: an answer made only of Unicode
+		// spaces (a non-breaking space is a common model artifact) is no answer
+		// either, so emptiness is checked with the separator-aware class.
+		if (
+			$hitTokenLimit
+			&& array_filter($completions['messages'], static fn (string $message) => preg_match('/^[\s\pZ]*$/u', $message) !== 1) === []
+			&& $completions['tool_calls'] === []
+			&& $completions['audio_messages'] === []
+			&& $completions['images'] === []
+		) {
+			// the effective limit is the lower of the task input and the service
+			// ceiling: when the task input caps the request, raising the service
+			// ceiling changes nothing and the hint must not point at it
+			$hint = $limitIsTaskInput
+				? $this->l10n->t('The model used the whole token limit before answering. Increase the output token limit of the request or reduce the reasoning effort.')
+				: $this->l10n->t('The model used the whole token limit before answering. Ask your administrator to increase "Max output tokens per request" or to reduce the reasoning effort.');
+			throw new UserFacingProcessingException(
+				$this->l10n->t('The model produced no answer because it reached the maximum number of tokens.'),
+				0,
+				null,
+				$hint,
+			);
 		}
 
 		return $completions;

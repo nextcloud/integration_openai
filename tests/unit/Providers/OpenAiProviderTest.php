@@ -43,6 +43,7 @@ use OCP\Http\Client\IClientService;
 use OCP\IAppConfig;
 use OCP\ICacheFactory;
 use OCP\TaskProcessing\EShapeType;
+use OCP\TaskProcessing\Exception\UserFacingProcessingException;
 use OCP\TaskProcessing\FileShaped;
 use OCP\TaskProcessing\SynchronousProviderOptions;
 use OCP\TaskProcessing\TaskTypes\TextToTextReformatParagraphs;
@@ -131,9 +132,11 @@ class OpenAiProviderTest extends TestCase {
 			$this->createMock(\OCP\IL10N::class), $this->createMock(\Psr\Log\LoggerInterface::class),
 			$this->createMock(\OCP\IAppConfig::class),
 		);
+		$l10n = $this->createMock(\OCP\IL10N::class);
+		$l10n->method('t')->willReturnArgument(0);
 		$this->openAiApiService = new OpenAiAPIService(
 			\OCP\Server::get(\Psr\Log\LoggerInterface::class),
-			$this->createMock(\OCP\IL10N::class),
+			$l10n,
 			\OCP\Server::get(IAppConfig::class),
 			\OCP\Server::get(ICacheFactory::class),
 			\OCP\Server::get(QuotaUsageMapper::class),
@@ -1604,6 +1607,230 @@ TEXT;
 
 		$usage = $this->quotaUsageMapper->getQuotaUnitsOfUser(self::TEST_USER1, Application::QUOTA_TYPE_TEXT);
 		$this->assertEquals(21, $usage);
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testChatCompletionLengthWithoutContentThrowsUserFacing(): void {
+		$response = json_encode([
+			'object' => 'chat.completion',
+			'choices' => [
+				[
+					'index' => 0,
+					'finish_reason' => 'length',
+					'message' => ['role' => 'assistant', 'content' => ''],
+				],
+			],
+			'usage' => [
+				'prompt_tokens' => 15,
+				'completion_tokens' => 300,
+				'total_tokens' => 315,
+				'completion_tokens_details' => ['reasoning_tokens' => 300],
+			],
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn($response);
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+
+		$this->iClient->expects($this->once())->method('post')->willReturn($iResponse);
+
+		// Providers rethrow UserFacingProcessingException untouched, so this
+		// reaches the task UI instead of the generic "No result" error.
+		$this->expectException(UserFacingProcessingException::class);
+		try {
+			$this->openAiApiService->createChatCompletion(
+				self::TEST_USER1,
+				$this->service,
+				Application::DEFAULT_MODEL_ID,
+				'A hard question',
+			);
+		} finally {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+		}
+	}
+
+	public function testChatCompletionLengthHintNamesServiceCeiling(): void {
+		// no task-level limit: the service ceiling caps the request, so the
+		// hint must point at the administration setting
+		$response = json_encode([
+			'object' => 'chat.completion',
+			'choices' => [
+				[
+					'index' => 0,
+					'finish_reason' => 'length',
+					'message' => ['role' => 'assistant', 'content' => ''],
+				],
+			],
+			'usage' => ['prompt_tokens' => 15, 'completion_tokens' => 300, 'total_tokens' => 315],
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn($response);
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+
+		$this->iClient->expects($this->once())->method('post')->willReturn($iResponse);
+
+		try {
+			$this->openAiApiService->createChatCompletion(
+				self::TEST_USER1,
+				$this->service,
+				Application::DEFAULT_MODEL_ID,
+				'A hard question',
+			);
+			$this->fail('expected UserFacingProcessingException');
+		} catch (UserFacingProcessingException $e) {
+			$this->assertStringContainsString('Max output tokens per request', (string)$e->getUserFacingMessage());
+		} finally {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+		}
+	}
+
+	public function testChatCompletionLengthHintForTaskInputLimit(): void {
+		// a task-level limit below the ceiling caps the request: raising the
+		// service ceiling changes nothing, so the hint must not point at it
+		$response = json_encode([
+			'object' => 'chat.completion',
+			'choices' => [
+				[
+					'index' => 0,
+					'finish_reason' => 'length',
+					'message' => ['role' => 'assistant', 'content' => ''],
+				],
+			],
+			'usage' => ['prompt_tokens' => 15, 'completion_tokens' => 100, 'total_tokens' => 115],
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn($response);
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+
+		$this->iClient->expects($this->once())->method('post')->willReturn($iResponse);
+
+		try {
+			$this->openAiApiService->createChatCompletion(
+				self::TEST_USER1,
+				$this->service,
+				Application::DEFAULT_MODEL_ID,
+				'A hard question',
+				null,
+				null,
+				1,
+				100,
+			);
+			$this->fail('expected UserFacingProcessingException');
+		} catch (UserFacingProcessingException $e) {
+			$hint = (string)$e->getUserFacingMessage();
+			$this->assertStringNotContainsString('Max output tokens per request', $hint);
+			$this->assertStringContainsString('output token limit of the request', $hint);
+		} finally {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+		}
+	}
+
+	public function testChatCompletionLengthThinkingOnlyThrowsUserFacing(): void {
+		// Mistral-style typed chunks: a thinking-only reply produces an empty
+		// message entry, which must still trigger the token-limit error
+		$response = json_encode([
+			'object' => 'chat.completion',
+			'choices' => [
+				[
+					'index' => 0,
+					'finish_reason' => 'length',
+					'message' => [
+						'role' => 'assistant',
+						'content' => [
+							['type' => 'thinking', 'thinking' => 'Let me consider this carefully'],
+						],
+					],
+				],
+			],
+			'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 300, 'total_tokens' => 310],
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn($response);
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+
+		$this->iClient->expects($this->once())->method('post')->willReturn($iResponse);
+
+		$this->expectException(UserFacingProcessingException::class);
+		try {
+			$this->openAiApiService->createChatCompletion(
+				self::TEST_USER1,
+				$this->service,
+				Application::DEFAULT_MODEL_ID,
+				'A hard question',
+			);
+		} finally {
+			$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+		}
+	}
+
+	public function testChatCompletionStopWithEmptyContentIsReturned(): void {
+		// ReformatParagraphsProvider relies on an explicit empty reply (no topic
+		// change → return the original text); normal completions keep it
+		$response = json_encode([
+			'object' => 'chat.completion',
+			'choices' => [
+				[
+					'index' => 0,
+					'finish_reason' => 'stop',
+					'message' => ['role' => 'assistant', 'content' => ''],
+				],
+			],
+			'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 0, 'total_tokens' => 10],
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn($response);
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+
+		$this->iClient->expects($this->once())->method('post')->willReturn($iResponse);
+
+		$result = $this->openAiApiService->createChatCompletion(
+			self::TEST_USER1,
+			$this->service,
+			Application::DEFAULT_MODEL_ID,
+			'Reformat this paragraph',
+		);
+
+		$this->assertSame([''], $result['messages']);
+		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
+	}
+
+	public function testChatCompletionLengthWithContentIsReturned(): void {
+		$response = json_encode([
+			'object' => 'chat.completion',
+			'choices' => [
+				[
+					'index' => 0,
+					'finish_reason' => 'length',
+					'message' => ['role' => 'assistant', 'content' => 'A truncated answer'],
+				],
+			],
+			'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 300, 'total_tokens' => 310],
+		]);
+
+		$iResponse = $this->createMock(\OCP\Http\Client\IResponse::class);
+		$iResponse->method('getBody')->willReturn($response);
+		$iResponse->method('getStatusCode')->willReturn(200);
+		$iResponse->method('getHeader')->with('Content-Type')->willReturn('application/json');
+
+		$this->iClient->expects($this->once())->method('post')->willReturn($iResponse);
+
+		$result = $this->openAiApiService->createChatCompletion(
+			self::TEST_USER1,
+			$this->service,
+			Application::DEFAULT_MODEL_ID,
+			'Another question',
+		);
+
+		$this->assertSame(['A truncated answer'], $result['messages']);
 		$this->quotaUsageMapper->deleteUserQuotaUsages(self::TEST_USER1);
 	}
 
